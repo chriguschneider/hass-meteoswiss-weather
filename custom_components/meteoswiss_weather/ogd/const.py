@@ -272,8 +272,9 @@ SERIES_REQUEST_CAP = 96
 # ``data.geo.admin.ch``. The byte volume is well inside the budget (ADR-0002),
 # but the *burst* is not: the MeteoSwiss terms of use name access frequency as
 # well as volume, and swisstopo may throttle a client that strains the service.
-# One ``asyncio.Semaphore`` shared across all the files of a refresh caps the
-# requests in flight to this many, so a refresh is a steady trickle (~10-20 s
+# One ``asyncio.Semaphore`` shared across all files of all config entries of the
+# instance caps the requests in flight to this many however many entries
+# refresh at once, so a refresh is a steady trickle (~10-20 s
 # cold) instead of a spike. This bounds concurrency *across* files; the per-file
 # request cap (:data:`SERIES_REQUEST_CAP`) is unchanged. tests/test_const.py
 # asserts the value.

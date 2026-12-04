@@ -264,7 +264,9 @@ def _build_backend(
     cap of ``OGD_MAX_CONCURRENT_REQUESTS`` in flight holds across all config
     entries and not per entry (issue #296, ADR-0008). The semaphore is created
     lazily, lives in ``hass.data`` across reloads and holds no state to clear.
-    A replaced factory (tests, a future backend) is called with the session only.
+    A replaced factory (tests, a future backend) is called with the session only
+    and gets no shared limiter, so a future backend must enforce
+    ``OGD_MAX_CONCURRENT_REQUESTS`` across entries itself.
     """
     if _backend_factory is not BulkCsvBackend:
         return _backend_factory(session)
@@ -420,6 +422,8 @@ async def async_setup_entry(
     entry.async_on_unload(forecast_coordinator.async_start_daily_reset())
 
     # A first-refresh failure raises ConfigEntryNotReady so HA retries setup.
+    # This holds for the station and for a cold-start forecast; a background
+    # refresh after a restore raises nothing and keeps the restored data.
     # The station observation always blocks: a measurement from before the
     # restart must not be shown as current.
     await station_coordinator.async_config_entry_first_refresh()
