@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 
 from custom_components.meteoswiss_weather.store import ForecastStore
@@ -314,3 +315,107 @@ def test_prune_keeps_a_fully_passed_series_empty() -> None:
     later = _H0 + timedelta(hours=1)
     assert _put(store, {later: 2.0}, run=_RUN + timedelta(hours=1))
     assert store.value_at(_P, later) == 2.0
+
+
+# --- serialisation (warm start, issue #293) ---------------------------------
+
+
+def _roundtrip(store: ForecastStore) -> ForecastStore:
+    return ForecastStore.from_dict(json.loads(json.dumps(store.to_dict())))
+
+
+def _rich_store() -> ForecastStore:
+    store = ForecastStore()
+    store.put(
+        _P,
+        {_H0: 3000.0, _H0 + timedelta(hours=1): 3100.5},
+        run=_RUN,
+        fetched_at=_NOW,
+        source="hourly",
+        level=3,
+        requests=12,
+        bytes_fetched=4096,
+        layout="point_major_id",
+    )
+    store.put(
+        "jp2000i0",
+        {_H0: 101, _H0 + timedelta(hours=1): 3},
+        run=_RUN,
+        fetched_at=_NOW,
+        source="daily",
+        level=1,
+        requests=2,
+        bytes_fetched=500,
+    )
+    store.put("tre200h0", {_H0: 12.5}, run=_RUN, fetched_at=_NOW, source="daily")
+    store.confirm(
+        "tre200h0", run=_RUN + timedelta(hours=3), fetched_at=_NOW + timedelta(hours=3)
+    )
+    store.put("rre150h0", {_H0: 0.2}, run=_RUN, fetched_at=_NOW, source="daily")
+    store.prune(_H0 + timedelta(hours=5))  # empties every series ...
+    store.put(
+        _P,
+        {_H0 + timedelta(hours=6): 2900.0},
+        run=_RUN,
+        fetched_at=_NOW,
+        source="hourly",
+        level=4,
+    )  # ... then one comes back; the streak is now 2
+    return store
+
+
+def test_store_survives_a_json_round_trip() -> None:
+    store = _rich_store()
+    restored = _roundtrip(store)
+    later = _RUN + timedelta(hours=3)
+    assert restored.as_diagnostics(later) == store.as_diagnostics(later)
+    assert restored.as_diagnostics(_RUN) == store.as_diagnostics(_RUN)
+    assert restored.measured_bytes() == store.measured_bytes()
+    assert store.escalation_streak(_P) == 2
+    for param in (_P, "jp2000i0", "tre200h0", "rre150h0", "missing"):
+        assert restored.escalation_streak(param) == store.escalation_streak(param)
+        assert restored.get(param) == store.get(param)
+    when = _H0 + timedelta(hours=6)
+    assert restored.value_at(_P, when) == store.value_at(_P, when) == 2900.0
+    assert restored.get("rre150h0").values == {}
+    assert restored.get("tre200h0").provenance.confirmed
+
+
+def test_restored_value_types_are_kept() -> None:
+    store = ForecastStore()
+    store.put("jp2000i0", {_H0: 101}, run=_RUN, fetched_at=_NOW, source="daily")
+    store.put(_P, {_H0: 3000.0}, run=_RUN, fetched_at=_NOW, source="daily")
+    restored = _roundtrip(store)
+    assert type(restored.value_at("jp2000i0", _H0)) is int
+    assert type(restored.value_at(_P, _H0)) is float
+    assert restored.get(_P).provenance.run.tzinfo is not None
+
+
+def test_from_dict_skips_garbage_without_raising() -> None:
+    good = _rich_store().to_dict()
+    for junk in (None, "x", 3, [1, 2]):
+        assert ForecastStore.from_dict(junk).as_diagnostics(None) == {}
+
+    data = {
+        "series": {
+            "ok": good["series"][_P],
+            "bad_hour": {
+                "values": [["not-a-date", 1.0], [_H0.isoformat(), 2.0], "junk"],
+                "provenance": good["series"][_P]["provenance"],
+            },
+            "no_run": {
+                "values": [[_H0.isoformat(), 1.0]],
+                "provenance": {"fetched_at": _NOW.isoformat(), "source": "daily"},
+            },
+            "not_a_mapping": 5,
+        },
+        "escalation_streaks": {_P: 2, "bad": "x"},
+    }
+    restored = ForecastStore.from_dict(data)
+    assert restored.get("no_run") is None
+    assert restored.get("not_a_mapping") is None
+    assert restored.value_at("bad_hour", _H0) == 2.0
+    assert len(restored.get("bad_hour").values) == 1
+    assert restored.value_at("ok", _H0 + timedelta(hours=6)) == 2900.0
+    assert restored.escalation_streak(_P) == 2
+    assert restored.escalation_streak("bad") == 0

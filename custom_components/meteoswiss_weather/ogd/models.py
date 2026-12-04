@@ -6,9 +6,11 @@ field the upstream file left empty; the client never invents a value.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import Enum
+from typing import Any
 
 
 class FileLayout(Enum):
@@ -143,6 +145,40 @@ class DailyForecast:
     # MeteoSwiss publishes no daily sunshine parameter, so this is derived like
     # ``precipitation_probability`` from the point-major hourly block.
     sunshine_duration: int | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        """A JSON-serialisable dict: the date as ISO string, unset fields ``None``."""
+        return {
+            "date": self.date.isoformat(),
+            "temp_max": self.temp_max,
+            "temp_min": self.temp_min,
+            "precipitation": self.precipitation,
+            "precipitation_probability": self.precipitation_probability,
+            "symbol": self.symbol,
+            "native_wind_speed": self.native_wind_speed,
+            "native_wind_gust_speed": self.native_wind_gust_speed,
+            "wind_bearing": self.wind_bearing,
+            "sunshine_duration": self.sunshine_duration,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> DailyForecast:
+        """Inverse of :meth:`to_dict`; raises on a missing or malformed date."""
+        values = {
+            name: data.get(name)
+            for name in (
+                "temp_max",
+                "temp_min",
+                "precipitation",
+                "precipitation_probability",
+                "symbol",
+                "native_wind_speed",
+                "native_wind_gust_speed",
+                "wind_bearing",
+                "sunshine_duration",
+            )
+        }
+        return cls(date=date.fromisoformat(data["date"]), **values)
 
 
 @dataclass(frozen=True, slots=True)

@@ -22,6 +22,7 @@ from freezegun import freeze_time
 from custom_components.meteoswiss_weather.ogd import (
     BulkCsvBackend,
     CachedResponse,
+    DailyForecast,
     ForecastPoint,
     OgdParseError,
     Run,
@@ -41,6 +42,7 @@ from custom_components.meteoswiss_weather.ogd.const import (
     DAILY_BLOCK_PARAMS,
     DAILY_MAX_AGE,
     DAILY_REQUIRED_PARAMS,
+    DAILY_TEMP_MAX,
     DAILY_WIND_PARAMS,
     HOURLY_CLOUD_HIGH,
     HOURLY_CLOUD_LOW,
@@ -1628,6 +1630,110 @@ async def test_daily_canary_refetches_past_the_max_age(session) -> None:
     # content.
     assert bundle2 is not bundle1
     assert bundle2.daily[0].temp_max == bundle1.daily[0].temp_max
+
+
+# --- daily state export / import (warm start, issue #293) ------------------
+
+
+def _json_roundtrip(state):
+    return json.loads(json.dumps(state))
+
+
+def test_export_daily_state_is_none_on_a_fresh_backend(session) -> None:
+    assert BulkCsvBackend(session).export_daily_state() is None
+
+
+@pytest.mark.parametrize(
+    "garbage",
+    [None, "x", 3, [], {}, {"daily": "oops"}, {"daily": [], "built_at": "nope"}],
+)
+def test_import_daily_state_rejects_garbage(session, garbage) -> None:
+    backend = BulkCsvBackend(session)
+    assert backend.import_daily_state(garbage) is False
+    assert backend.export_daily_state() is None
+
+
+@freeze_time(datetime(2026, 8, 27, 1, 30, tzinfo=UTC))
+async def test_imported_daily_state_drives_the_canary(session) -> None:
+    """A second backend that imported the first one's bundle keeps it (#293)."""
+    assets = _daily_canary_assets()
+    run1 = Run(timestamp=datetime(2026, 8, 27, 2, 0, tzinfo=UTC), assets=assets)
+    run2 = Run(timestamp=datetime(2026, 8, 27, 5, 0, tzinfo=UTC), assets=assets)
+    point = _koeniz_point()
+    with aioresponses() as mock:
+        _register_daily_files(mock)
+        first = BulkCsvBackend(session)
+        bundle1 = await first.fetch_daily(point, run=run1)
+        state = _json_roundtrip(first.export_daily_state())
+        assert "fetch_meta" not in state
+
+        second = BulkCsvBackend(session)
+        assert second.import_daily_state(state) is True
+        mock.requests.clear()
+        bundle2 = await second.fetch_daily(point, run=run2)
+        urls = {str(url).split("?")[0] for (_, url) in mock.requests}
+
+    assert urls == {_asset_url(DAILY_TEMP_MAX)}
+    assert bundle2.daily == bundle1.daily
+    assert bundle2.zero_degree_level == bundle1.zero_degree_level
+    assert bundle2.sunshine_duration == bundle1.sunshine_duration
+    assert bundle2.fetch_meta == {}
+
+
+@freeze_time(datetime(2026, 8, 27, 1, 30, tzinfo=UTC))
+async def test_imported_daily_state_with_changed_canary_fetches_fully(
+    session,
+) -> None:
+    assets = _daily_canary_assets()
+    run1 = Run(timestamp=datetime(2026, 8, 27, 2, 0, tzinfo=UTC), assets=assets)
+    run2 = Run(timestamp=datetime(2026, 8, 27, 5, 0, tzinfo=UTC), assets=assets)
+    point = _koeniz_point()
+    with aioresponses() as mock:
+        _register_daily_files(mock)
+        first = BulkCsvBackend(session)
+        await first.fetch_daily(point, run=run1)
+        state = _json_roundtrip(first.export_daily_state())
+        state["daily"][0]["temp_max"] = -99.0  # the new run differs
+
+        second = BulkCsvBackend(session)
+        assert second.import_daily_state(state)
+        mock.requests.clear()
+        bundle = await second.fetch_daily(point, run=run2)
+        urls = {str(url).split("?")[0] for (_, url) in mock.requests}
+
+    assert len(urls) > 1
+    assert bundle.fetch_meta
+    assert bundle.daily[0].temp_max == 29.3
+
+
+async def test_imported_daily_state_still_expires(session) -> None:
+    assets = _daily_canary_assets()
+    run1 = Run(timestamp=datetime(2026, 8, 27, 2, 0, tzinfo=UTC), assets=assets)
+    run2 = Run(timestamp=datetime(2026, 8, 27, 5, 0, tzinfo=UTC), assets=assets)
+    t0 = datetime(2026, 8, 27, 1, 30, tzinfo=UTC)
+    point = _koeniz_point()
+    with aioresponses() as mock:
+        _register_daily_files(mock)
+        first = BulkCsvBackend(session)
+        with freeze_time(t0):
+            await first.fetch_daily(point, run=run1)
+        state = _json_roundtrip(first.export_daily_state())
+        second = BulkCsvBackend(session)
+        assert second.import_daily_state(state)
+        with freeze_time(t0 + DAILY_MAX_AGE + timedelta(minutes=1)):
+            bundle = await second.fetch_daily(point, run=run2)
+
+    assert bundle.fetch_meta  # a full fetch, not the canary shortcut
+
+
+def test_daily_forecast_dict_round_trip() -> None:
+    full = DailyForecast(
+        date(2026, 8, 27), 29.3, 14.0, 1.2, 40.0, 101, 5.5, 9.0, 180.0, 300
+    )
+    sparse = DailyForecast(date(2026, 8, 28))
+    for item in (full, sparse):
+        assert DailyForecast.from_dict(_json_roundtrip(item.to_dict())) == item
+    assert sparse.to_dict()["temp_max"] is None
 
 
 # --- shared request concurrency limit (issue #132) --------------------------

@@ -12,10 +12,20 @@ unit-tested as such.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
+
+_LOGGER = logging.getLogger(__name__)
+
+
+def _parse_utc(raw: str) -> datetime:
+    parsed = datetime.fromisoformat(raw)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,6 +232,86 @@ class ForecastStore:
             for param, series in self._series.items()
             if series.provenance.bytes_fetched is not None
         }
+
+    def to_dict(self) -> dict[str, Any]:
+        """The whole store as a JSON-serialisable dict (warm start, issue #292).
+
+        Hours are ISO strings; ``int`` and ``float`` values keep their type
+        through a JSON round trip. Restore with :meth:`from_dict`.
+        """
+        series: dict[str, Any] = {}
+        for param, item in self._series.items():
+            prov = item.provenance
+            series[param] = {
+                "values": [
+                    [when.isoformat(), value] for when, value in item.values.items()
+                ],
+                "provenance": {
+                    "run": prov.run.isoformat(),
+                    "fetched_at": prov.fetched_at.isoformat(),
+                    "source": prov.source,
+                    "confirmed": prov.confirmed,
+                    "level": prov.level,
+                    "requests": prov.requests,
+                    "bytes_fetched": prov.bytes_fetched,
+                    "layout": prov.layout,
+                },
+            }
+        return {
+            "series": series,
+            "escalation_streaks": dict(self._escalation_streaks),
+        }
+
+    @classmethod
+    def from_dict(cls, data: Any) -> ForecastStore:
+        """Rebuild a store from :meth:`to_dict` output, skipping bad entries.
+
+        Defensive like ``BulkCsvBackend.import_hints``: a malformed series,
+        hour or streak is skipped with a debug log, never raised, and a payload
+        that is not a mapping yields an empty store.
+        """
+        store = cls()
+        if not isinstance(data, Mapping):
+            return store
+        raw_series = data.get("series")
+        if isinstance(raw_series, Mapping):
+            for param, raw in raw_series.items():
+                try:
+                    store._series[str(param)] = cls._series_from_dict(raw)
+                except (AttributeError, KeyError, TypeError, ValueError) as err:
+                    _LOGGER.debug("ignoring stored series %s: %s", param, err)
+        raw_streaks = data.get("escalation_streaks")
+        if isinstance(raw_streaks, Mapping):
+            for param, count in raw_streaks.items():
+                if isinstance(count, int) and not isinstance(count, bool):
+                    store._escalation_streaks[str(param)] = count
+                else:
+                    _LOGGER.debug("ignoring stored streak for %s", param)
+        return store
+
+    @staticmethod
+    def _series_from_dict(raw: Mapping[str, Any]) -> Series:
+        prov = raw["provenance"]
+        provenance = Provenance(
+            run=_parse_utc(prov["run"]),
+            fetched_at=_parse_utc(prov["fetched_at"]),
+            source=str(prov["source"]),
+            confirmed=bool(prov.get("confirmed", False)),
+            level=prov.get("level"),
+            requests=prov.get("requests"),
+            bytes_fetched=prov.get("bytes_fetched"),
+            layout=prov.get("layout"),
+        )
+        values: dict[datetime, float | int] = {}
+        for entry in raw["values"]:
+            try:
+                when, value = entry
+                if isinstance(value, bool) or not isinstance(value, (int, float)):
+                    raise TypeError(f"not a number: {value!r}")
+                values[_parse_utc(when)] = value
+            except (TypeError, ValueError) as err:
+                _LOGGER.debug("ignoring stored hour %r: %s", entry, err)
+        return Series(values=values, provenance=provenance)
 
     def as_diagnostics(self, run: datetime | None) -> dict[str, Any]:
         """A JSON-friendly summary per parameter, for the diagnostics dump."""

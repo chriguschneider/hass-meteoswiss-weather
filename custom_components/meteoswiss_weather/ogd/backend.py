@@ -44,6 +44,7 @@ from .forecast import (
 from .hourly import FileHint, fetch_series, fetch_series_windows, horizon_end_utc
 from .models import (
     DailyBundle,
+    DailyForecast,
     FileLayout,
     ForecastPoint,
     HourlyForecast,
@@ -515,6 +516,48 @@ class BulkCsvBackend:
         self._hints = restored
         return len(restored)
 
+    def export_daily_state(self) -> dict[str, Any] | None:
+        """The last daily bundle as a JSON-serialisable dict, or ``None`` (cold).
+
+        Carries what :meth:`_daily_canary_unchanged` needs to keep the forecast
+        across a restart: the daily list, the zero-degree and sunshine series and
+        the build time. ``fetch_meta`` is left out on purpose — a restored bundle
+        was not fetched by this process.
+        """
+        if self._last_daily is None or self._last_daily_at is None:
+            return None
+        return {
+            "daily": [d.to_dict() for d in self._last_daily.daily],
+            "zero_degree_level": _series_to_list(self._last_daily.zero_degree_level),
+            "sunshine_duration": _series_to_list(self._last_daily.sunshine_duration),
+            "built_at": self._last_daily_at.isoformat(),
+        }
+
+    def import_daily_state(self, data: Mapping[str, Any] | None) -> bool:
+        """Restore :meth:`export_daily_state`; return whether anything was restored.
+
+        All or nothing and defensive like :meth:`import_hints`: a payload that is
+        not a mapping or has a malformed part restores nothing (debug log, never
+        raised) and leaves the backend cold, so the next refresh does a full fetch.
+        """
+        if not isinstance(data, Mapping):
+            return False
+        try:
+            daily = [DailyForecast.from_dict(raw) for raw in data["daily"]]
+            zero = _series_from_list(data["zero_degree_level"], float)
+            sunshine = _series_from_list(data["sunshine_duration"], int)
+            built_at = datetime.fromisoformat(data["built_at"])
+        except (AttributeError, KeyError, TypeError, ValueError) as err:
+            _LOGGER.debug("ignoring stored daily state: %s", err)
+            return False
+        if built_at.tzinfo is None:
+            built_at = built_at.replace(tzinfo=UTC)
+        self._last_daily = DailyBundle(
+            daily=daily, zero_degree_level=zero, sunshine_duration=sunshine
+        )
+        self._last_daily_at = built_at.astimezone(UTC)
+        return True
+
     async def _resolve_run(self, run: Run | None, params: tuple[str, ...]) -> Run:
         """Use the caller's run when it carries ``params``, else discover one.
 
@@ -854,3 +897,18 @@ class BulkCsvBackend:
         return await loop.run_in_executor(
             None, parse_hourly, text_by_param, point, horizon_end, parse_start
         )
+
+
+def _series_to_list(series: Mapping[datetime, float | int]) -> list[list[Any]]:
+    return [[when.isoformat(), value] for when, value in series.items()]
+
+
+def _series_from_list(raw: Any, kind: type) -> dict[datetime, Any]:
+    """``[[iso, value], ...]`` back to ``{aware UTC datetime: kind(value)}``."""
+    result: dict[datetime, Any] = {}
+    for when, value in raw:
+        parsed = datetime.fromisoformat(when)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=UTC)
+        result[parsed.astimezone(UTC)] = kind(value)
+    return result
