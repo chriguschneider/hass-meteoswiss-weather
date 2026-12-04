@@ -12,10 +12,13 @@ unit-tested as such.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
+
+_LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +51,58 @@ class Series:
 
     values: Mapping[datetime, float | int]
     provenance: Provenance
+
+
+def _parse_utc(raw: Any) -> datetime:
+    """An ISO string as an aware UTC datetime (naive input is taken as UTC)."""
+    if not isinstance(raw, str):
+        raise TypeError(f"not a datetime string: {raw!r}")
+    parsed = datetime.fromisoformat(raw)
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
+
+
+def _opt_int(raw: Any) -> int | None:
+    if raw is None:
+        return None
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        raise TypeError(f"not an int: {raw!r}")
+    return raw
+
+
+def _series_from_dict(raw: Any) -> Series:
+    """One series from its dict; raises on anything malformed in the provenance.
+
+    Individual unparsable hours are dropped; a series with a bad provenance is
+    rejected as a whole (the caller skips it).
+    """
+    prov_raw = raw["provenance"]
+    layout = prov_raw.get("layout")
+    if layout is not None and not isinstance(layout, str):
+        raise TypeError("layout is not a string")
+    source = prov_raw["source"]
+    if not isinstance(source, str):
+        raise TypeError("source is not a string")
+    provenance = Provenance(
+        run=_parse_utc(prov_raw["run"]),
+        fetched_at=_parse_utc(prov_raw["fetched_at"]),
+        source=source,
+        confirmed=bool(prov_raw.get("confirmed", False)),
+        level=_opt_int(prov_raw.get("level")),
+        requests=_opt_int(prov_raw.get("requests")),
+        bytes_fetched=_opt_int(prov_raw.get("bytes_fetched")),
+        layout=layout,
+    )
+    values: dict[datetime, float | int] = {}
+    for hour, value in raw["values"].items():
+        try:
+            if isinstance(value, bool) or not isinstance(value, int | float):
+                raise TypeError(f"not a number: {value!r}")
+            values[_parse_utc(hour)] = value
+        except (TypeError, ValueError) as err:
+            _LOGGER.debug("ignoring stored hour %r: %s", hour, err)
+    return Series(values=values, provenance=provenance)
 
 
 class ForecastStore:
@@ -186,6 +241,62 @@ class ForecastStore:
             dropped += len(series.values) - len(kept)
             self._series[param] = Series(values=kept, provenance=series.provenance)
         return dropped
+
+    def to_dict(self) -> dict[str, Any]:
+        """The whole store as a JSON-serialisable dict (warm start, ADR-0008).
+
+        Datetimes are ISO strings. ``int`` and ``float`` values are kept apart
+        by their JSON form (``3`` vs ``3.0``), so symbol codes read back as
+        ``int`` and measurements as ``float``.
+        """
+        series: dict[str, Any] = {}
+        for param, entry in self._series.items():
+            prov = entry.provenance
+            series[param] = {
+                "values": {
+                    when.isoformat(): value for when, value in entry.values.items()
+                },
+                "provenance": {
+                    "run": prov.run.isoformat(),
+                    "fetched_at": prov.fetched_at.isoformat(),
+                    "source": prov.source,
+                    "confirmed": prov.confirmed,
+                    "level": prov.level,
+                    "requests": prov.requests,
+                    "bytes_fetched": prov.bytes_fetched,
+                    "layout": prov.layout,
+                },
+            }
+        return {
+            "series": series,
+            "escalation_streaks": dict(self._escalation_streaks),
+        }
+
+    @classmethod
+    def from_dict(cls, data: Any) -> ForecastStore:
+        """Restore a store from :meth:`to_dict` output.
+
+        Defensive: a malformed series or streak is skipped with a debug log,
+        never raised, and a payload that is not a mapping restores nothing.
+        """
+        store = cls()
+        if not isinstance(data, Mapping):
+            return store
+        raw_series = data.get("series")
+        if isinstance(raw_series, Mapping):
+            for param, raw in raw_series.items():
+                try:
+                    store._series[str(param)] = _series_from_dict(raw)
+                except (AttributeError, KeyError, TypeError, ValueError) as err:
+                    _LOGGER.debug("ignoring stored series %s: %s", param, err)
+        raw_streaks = data.get("escalation_streaks")
+        if isinstance(raw_streaks, Mapping):
+            for param, streak in raw_streaks.items():
+                if isinstance(streak, int) and not isinstance(streak, bool):
+                    store._escalation_streaks[str(param)] = streak
+                else:
+                    _LOGGER.debug("ignoring stored streak for %s", param)
+        return store
 
     def get(self, param: str) -> Series | None:
         """The stored series for ``param``, or ``None``."""
