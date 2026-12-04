@@ -9,6 +9,10 @@ using the matching section below as release notes.
 
 ## [Unreleased]
 
+### Changed
+
+- With several locations, Home Assistant starts a little faster: the station list is downloaded once instead of once per location.
+
 ## [v1.0.0] — 2026-11-26
 
 ![The Home Assistant weather card showing the current MeteoSwiss conditions and the next five days for Köniz.](https://raw.githubusercontent.com/chriguschneider/hass-meteoswiss-weather/master/docs/images/weather-card.png)
