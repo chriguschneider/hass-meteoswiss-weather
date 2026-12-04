@@ -346,12 +346,17 @@ files, each row-addressed with several byte-range probes under one
 (daily files 115, daily blocks 211, hourly date-major group 311, hourly
 point-major group 159). The byte volume is small (~2.7 MB), but the *burst* is
 not: the terms of use name access frequency as well as volume, and swisstopo
-may throttle a client that strains the service. One `asyncio.Semaphore` owned
-by the backend and shared across every file of a refresh caps the requests in
-flight to `OGD_MAX_CONCURRENT_REQUESTS` (6, `ogd/const.py`), turning the burst
+may throttle a client that strains the service. One `asyncio.Semaphore` per Home
+Assistant instance (built in `_build_backend`, `__init__.py`) is shared by all
+files of all config entries, so any number of entries together stays at
+`OGD_MAX_CONCURRENT_REQUESTS`. It caps the requests in
+flight to that value (6, `ogd/const.py`), turning the burst
 into a steady trickle — a cold refresh then takes ~10–20 s instead of ~2 s. The
 limit is *across* files; the per-file request cap (`SERIES_REQUEST_CAP`, 96) is
-unchanged. Setup still blocks on the first refresh and does not time out.
+unchanged. Setup blocks on the first forecast refresh only without a usable
+snapshot (first setup, unreadable file, another point or other hourly options,
+a run older than 24 h); with one, the refresh runs in the background
+(ADR-0008 amendment 2026-12-04).
 
 #### Change rhythm across runs (measured 2026-08-27, all 24 runs, `tre200h0`)
 
@@ -622,11 +627,20 @@ Next to the `store` section, `forecast_coordinator.hints_restored` reports
 whether the fetch ladder's per-file hints were loaded from storage at setup
 (issue #133). The hints (layout, learned byte positions, per UTC day) are
 persisted per config entry and restored on the next start, so a refresh after a
-restart is warm rather than cold (a cold refresh with the hourly option and the
+restart is warm rather than cold: the hints keep the positions, the forecast
+snapshot (below) keeps the values (a cold refresh with the hourly option and the
 cloud/percentile layers on measured ~800 requests / ~2.7 MB of re-discovery).
 The raw hints are not dumped — they are kept small; only the boolean appears. A
 stale, corrupt or foreign store is ignored (the ladder re-verifies every
 remembered position), so it can only ever cost a fresh look, never a wrong row.
+
+`forecast_coordinator.forecast_restored` reports whether the forecast (store
+series, daily forecast, refresh stamps, last daily bundle) was restored at
+setup from `.storage/meteoswiss_weather.forecast.<entry_id>`. `true` means a
+warm start: setup did not wait for the forecast. The snapshot is used only when
+its run is younger than `FORECAST_SNAPSHOT_MAX_AGE` (24 h) and at least one day
+is not over. The snapshot itself is not dumped; only the boolean appears. The
+file is removed with the entry.
 
 **Level 0–2** is cheap (a few KB per parameter). **Level 3** (a prefix of MBs)
 or **level 4** (the whole ~30 MB file) means the cheap strategies could not

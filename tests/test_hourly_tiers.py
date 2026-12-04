@@ -213,7 +213,7 @@ async def test_default_horizon_changed_canary_never_fetches_far(
             await refresher.async_refresh(_run(start + timedelta(hours=hour)))
 
     assert all(_tier_of(c) != "far" for c in backend.calls)
-    # The near window is fetched for the whole configured horizon, as before.
+    # The near window is fetched for the whole configured horizon.
     near = next(c for c in backend.calls if _tier_of(c) == "near")
     assert near[1] == _HORIZON_DAYS
 
@@ -633,7 +633,7 @@ async def test_date_major_hint_keeps_zero_degree_to_the_horizon(
 
 async def test_no_layout_hint_keeps_the_static_grouping(hass: HomeAssistant) -> None:
     """A backend without ``layout_hint`` (or a file with no hint yet) keeps the
-    static group split, so zprfr0hs rides the point-major group as before."""
+    static group split, so zprfr0hs rides the point-major group."""
     backend = _CanaryBackend()  # no layout_hint method at all
     refresher, _store = _make_refresher(hass, backend, horizon_days=3)
     start = datetime(2026, 8, 27, 2, 0, tzinfo=UTC)

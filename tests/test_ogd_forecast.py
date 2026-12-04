@@ -1875,7 +1875,7 @@ async def test_shared_limiter_bounds_requests_across_backends() -> None:
 
 
 async def test_backend_without_limiter_has_its_own() -> None:
-    """Without a limiter each backend keeps its own semaphore, as before."""
+    """Without a limiter each backend creates its own semaphore."""
     session = _ConcurrencyTrackingSession({})
     assert BulkCsvBackend(session)._limiter is not BulkCsvBackend(session)._limiter
     shared = asyncio.Semaphore(2)

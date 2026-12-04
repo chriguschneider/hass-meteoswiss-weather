@@ -23,8 +23,9 @@ DEFAULT_TIMEOUT = aiohttp.ClientTimeout(total=30)
 def _gate(limiter: asyncio.Semaphore | None):
     """Hold ``limiter`` for the duration of one request, or nothing when ``None``.
 
-    A caller that fans out many files of one refresh under ``asyncio.gather``
-    passes a shared :class:`asyncio.Semaphore` so at most
+    A caller that fans out many files of one refresh under ``asyncio.gather``,
+    or several backends of one instance, passes a shared
+    :class:`asyncio.Semaphore` so at most
     :data:`~.const.OGD_MAX_CONCURRENT_REQUESTS` requests are in flight at once
     (ADR-0008): the burst against ``data.geo.admin.ch`` becomes a steady
     trickle. A ``None`` limiter is an unbounded no-op (a single-request caller).
