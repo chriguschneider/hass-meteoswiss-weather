@@ -114,6 +114,49 @@ async def test_diagnostics_payload(
     # Provenance also carries the fetch ladder level and layout (ADR-0008 §5).
     assert "level" in zero_degree
     assert "layout" in zero_degree
+    # A cold start: nothing was restored from the forecast snapshot (#295).
+    assert fc["forecast_restored"] is False
+
+
+async def test_diagnostics_report_forecast_restore_without_dumping_it(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    mock_ogd: AiohttpClientMocker,
+) -> None:
+    """After a restart from the snapshot the dump says so, and only that (#295).
+
+    The snapshot carries the point id and the forecast values; neither the
+    snapshot nor any of its parts appear in the dump, and the location fields
+    stay redacted.
+    """
+    import json
+    from datetime import UTC, datetime
+
+    from freezegun import freeze_time
+    from pytest_homeassistant_custom_component.common import flush_store
+
+    from custom_components.meteoswiss_weather.diagnostics import (
+        async_get_config_entry_diagnostics,
+    )
+
+    # At the fixture run, so the snapshot is younger than its 24 h limit.
+    with freeze_time(datetime(2026, 8, 27, 2, 0, tzinfo=UTC)):
+        await _setup(hass, config_entry)
+        fc_store = config_entry.runtime_data.forecast_coordinator._forecast_store
+        await flush_store(fc_store)
+        assert await hass.config_entries.async_unload(config_entry.entry_id)
+        await hass.async_block_till_done()
+        assert await hass.config_entries.async_setup(config_entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+
+        diag = await async_get_config_entry_diagnostics(hass, config_entry)
+    fc = diag["forecast_coordinator"]
+    assert fc["forecast_restored"] is True
+    dump = json.dumps(diag)
+    for snapshot_key in ("fingerprint", "refresher", "backend_daily", "snapshot"):
+        assert f'"{snapshot_key}"' not in dump
+    assert "3098" not in dump.replace("309800", "")
+    assert diag["point"]["lat"] == "**REDACTED**"
 
 
 async def test_diagnostics_after_station_failure(
