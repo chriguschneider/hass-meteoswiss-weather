@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 
 from custom_components.meteoswiss_weather.store import ForecastStore
@@ -14,6 +15,77 @@ _P = "zprfr0hs"
 
 def _put(store: ForecastStore, values, run=_RUN, source="daily") -> bool:
     return store.put(_P, values, run=run, fetched_at=_NOW, source=source)
+
+
+def _warm_store() -> ForecastStore:
+    store = ForecastStore()
+    store.put(
+        _P,
+        {_H0: 3000.0, _H0 + timedelta(hours=1): 3100.5},
+        run=_RUN,
+        fetched_at=_NOW,
+        source="daily",
+        level=3,
+        requests=12,
+        bytes_fetched=4096,
+        layout="date_major",
+    )
+    store.put("ww3hs", {_H0: 1, _H0 + timedelta(hours=1): 2}, run=_RUN,
+              fetched_at=_NOW, source="hourly", level=1)
+    store.put("tre200h0", {_H0: 12.5}, run=_RUN, fetched_at=_NOW, source="daily")
+    store.confirm("tre200h0", run=_RUN + timedelta(hours=3), fetched_at=_NOW)
+    store.put("gone", {_H0 - timedelta(hours=5): 1.0}, run=_RUN, fetched_at=_NOW,
+              source="daily", bytes_fetched=7)
+    store.prune(_H0)
+    return store
+
+
+def _roundtrip(store: ForecastStore) -> ForecastStore:
+    return ForecastStore.from_dict(json.loads(json.dumps(store.to_dict())))
+
+
+def test_round_trip_through_json_is_identical() -> None:
+    store = _warm_store()
+    restored = _roundtrip(store)
+    later = _RUN + timedelta(hours=3)
+    assert restored.as_diagnostics(later) == store.as_diagnostics(later)
+    assert restored.as_diagnostics(later)["gone"]["hours"] == 0
+    assert restored.escalation_streak(_P) == store.escalation_streak(_P) == 1
+    assert restored.measured_bytes() == store.measured_bytes()
+    assert restored.get(_P) == store.get(_P)
+    assert restored.get("tre200h0").provenance.confirmed is True
+    for param in (_P, "ww3hs", "tre200h0", "gone"):
+        for hours in range(3):
+            when = _H0 + timedelta(hours=hours)
+            assert restored.value_at(param, when) == store.value_at(param, when)
+            assert restored.is_stale(param, later) == store.is_stale(param, later)
+    assert restored.get(_P).provenance.run.tzinfo is not None
+
+
+def test_value_types_survive() -> None:
+    restored = _roundtrip(_warm_store())
+    symbol = restored.value_at("ww3hs", _H0)
+    assert type(symbol) is int
+    assert type(restored.value_at(_P, _H0)) is float
+
+
+def test_garbage_restores_valid_entries_only() -> None:
+    good = _warm_store().to_dict()
+    assert ForecastStore.from_dict(None).get(_P) is None
+    assert ForecastStore.from_dict([1, 2]).get(_P) is None
+    good["series"]["noprov"] = {"values": {_H0.isoformat(): 1.0}, "provenance": {}}
+    good["series"]["notmap"] = "x"
+    good["series"][_P]["values"]["not-an-hour"] = 5.0
+    good["series"][_P]["values"][(_H0 + timedelta(hours=9)).isoformat()] = "x"
+    good["escalation_streaks"]["bad"] = "x"
+    restored = ForecastStore.from_dict(good)
+    assert restored.get("noprov") is None
+    assert restored.get("notmap") is None
+    assert restored.value_at(_P, _H0) == 3000.0
+    assert len(restored.get(_P).values) == 2
+    assert restored.value_at("ww3hs", _H0) == 1
+    assert restored.escalation_streak("bad") == 0
+    assert restored.escalation_streak(_P) == 1
 
 
 def test_empty_store_has_no_values_and_everything_is_stale() -> None:

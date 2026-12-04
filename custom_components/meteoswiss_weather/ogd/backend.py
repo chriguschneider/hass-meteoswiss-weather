@@ -44,6 +44,7 @@ from .forecast import (
 from .hourly import FileHint, fetch_series, fetch_series_windows, horizon_end_utc
 from .models import (
     DailyBundle,
+    DailyForecast,
     FileLayout,
     ForecastPoint,
     HourlyForecast,
@@ -52,6 +53,22 @@ from .models import (
 from .stac import Run, latest_run
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _utc(raw: Any) -> datetime:
+    """An ISO string as an aware UTC datetime (naive input is taken as UTC)."""
+    if not isinstance(raw, str):
+        raise TypeError(f"not a datetime string: {raw!r}")
+    parsed = datetime.fromisoformat(raw)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
+
+
+def _number(raw: Any, kind: type) -> Any:
+    if isinstance(raw, bool) or not isinstance(raw, int | float):
+        raise TypeError(f"not a number: {raw!r}")
+    return kind(raw)
 
 
 @dataclass(frozen=True, slots=True)
@@ -514,6 +531,60 @@ class BulkCsvBackend:
                 _LOGGER.debug("ignoring stored hint for %s: %s", param, err)
         self._hints = restored
         return len(restored)
+
+    def export_daily_state(self) -> dict[str, Any] | None:
+        """The last daily bundle and its build time as a JSON-serialisable dict.
+
+        ``None`` when this backend has built none. ``fetch_meta`` is left out on
+        purpose: a restored bundle was not fetched by this process, and the
+        canary path returns it with an empty ``fetch_meta`` anyway.
+        """
+        if self._last_daily is None or self._last_daily_at is None:
+            return None
+        bundle = self._last_daily
+        return {
+            "daily": [d.to_dict() for d in bundle.daily],
+            "zero_degree_level": {
+                when.isoformat(): value
+                for when, value in bundle.zero_degree_level.items()
+            },
+            "sunshine_duration": {
+                when.isoformat(): value
+                for when, value in bundle.sunshine_duration.items()
+            },
+            "built_at": self._last_daily_at.isoformat(),
+        }
+
+    def import_daily_state(self, data: Mapping[str, Any] | None) -> bool:
+        """Restore what :meth:`export_daily_state` produced; return whether it did.
+
+        Defensive like :meth:`import_hints`: anything malformed is logged at
+        debug and restores nothing (the backend stays cold), never raises. The
+        canary still applies :data:`DAILY_MAX_AGE` to the restored build time.
+        """
+        if not isinstance(data, Mapping):
+            return False
+        try:
+            built_at = datetime.fromisoformat(data["built_at"])
+            if built_at.tzinfo is None:
+                built_at = built_at.replace(tzinfo=UTC)
+            daily = [DailyForecast.from_dict(raw) for raw in data["daily"]]
+            zero_degree = {
+                _utc(when): _number(value, float)
+                for when, value in data["zero_degree_level"].items()
+            }
+            sunshine = {
+                _utc(when): _number(value, int)
+                for when, value in data["sunshine_duration"].items()
+            }
+        except (AttributeError, KeyError, TypeError, ValueError) as err:
+            _LOGGER.debug("ignoring stored daily state: %s", err)
+            return False
+        self._last_daily = DailyBundle(
+            daily=daily, zero_degree_level=zero_degree, sunshine_duration=sunshine
+        )
+        self._last_daily_at = built_at.astimezone(UTC)
+        return True
 
     async def _resolve_run(self, run: Run | None, params: tuple[str, ...]) -> Run:
         """Use the caller's run when it carries ``params``, else discover one.

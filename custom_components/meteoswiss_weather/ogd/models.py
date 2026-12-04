@@ -6,9 +6,11 @@ field the upstream file left empty; the client never invents a value.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import Enum
+from typing import Any
 
 
 class FileLayout(Enum):
@@ -143,6 +145,56 @@ class DailyForecast:
     # MeteoSwiss publishes no daily sunshine parameter, so this is derived like
     # ``precipitation_probability`` from the point-major hourly block.
     sunshine_duration: int | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        """A JSON-serialisable dict; unset fields stay ``None``."""
+        return {
+            "date": self.date.isoformat(),
+            "temp_max": self.temp_max,
+            "temp_min": self.temp_min,
+            "precipitation": self.precipitation,
+            "precipitation_probability": self.precipitation_probability,
+            "symbol": self.symbol,
+            "native_wind_speed": self.native_wind_speed,
+            "native_wind_gust_speed": self.native_wind_gust_speed,
+            "wind_bearing": self.wind_bearing,
+            "sunshine_duration": self.sunshine_duration,
+        }
+
+    @classmethod
+    def from_dict(cls, raw: Mapping[str, Any]) -> DailyForecast:
+        """Inverse of :meth:`to_dict`; raises Key/Type/ValueError if malformed."""
+        day = raw["date"]
+        if not isinstance(day, str):
+            raise TypeError(f"not a date string: {day!r}")
+        values: dict[str, Any] = {}
+        for name in _DAILY_FLOAT_FIELDS:
+            values[name] = _opt_number(raw.get(name), float)
+        for name in _DAILY_INT_FIELDS:
+            values[name] = _opt_number(raw.get(name), int)
+        return cls(date=date.fromisoformat(day), **values)
+
+
+_DAILY_FLOAT_FIELDS = (
+    "temp_max",
+    "temp_min",
+    "precipitation",
+    "precipitation_probability",
+    "native_wind_speed",
+    "native_wind_gust_speed",
+    "wind_bearing",
+)
+_DAILY_INT_FIELDS = ("symbol", "sunshine_duration")
+
+
+def _opt_number(raw: Any, kind: type) -> Any:
+    if raw is None:
+        return None
+    if isinstance(raw, bool) or not isinstance(raw, int | float):
+        raise TypeError(f"not a number: {raw!r}")
+    if kind is int and raw != int(raw):
+        raise ValueError(f"not an integer: {raw!r}")
+    return kind(raw)
 
 
 @dataclass(frozen=True, slots=True)
