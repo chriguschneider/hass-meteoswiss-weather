@@ -268,3 +268,50 @@ The ladder now:
 The 96-request ceiling (decision 3) is unchanged.
 
 2026-11: `ogd/hourly.py` is now the package `ogd/hourly/`, #259.
+
+## Amendment 2026-12-04 (#292)
+
+The store lived in memory only, so every Home Assistant restart was a first
+fetch, and setup waited for it. Measured on the production instance
+(2026-12-04, 16 entries, hints restored): the entry with the hourly option,
+cloud layers and percentiles spent 68.6 s in setup and issued 189 requests
+for a run it had already held before the restart; a daily-only entry spent
+about 20 s. Persisting the hints (issue #133) keeps the positions across a
+restart, not the values.
+
+**The forecast survives a restart.** Per config entry, the store's series
+with their provenance, the daily forecast with the run it came from, the
+refresh stamps of the hourly tiers and the backend's last daily bundle are
+persisted with `helpers.storage.Store`, next to the hints, and restored at
+setup. Passed hours and passed days are dropped on restore. The snapshot is
+written, debounced, only when a tick changed it.
+
+- **With a usable snapshot, setup no longer awaits the forecast refresh.**
+  Entities read the restored store, and the normal tick runs as a background
+  task of the entry. Nothing about that tick changes: an unchanged run costs
+  the run discovery alone, and on a new run the canaries of section 3 decide
+  what is fetched.
+- **Without a usable snapshot nothing changes.** First setup, an unreadable
+  file, another point or other hourly options, or a run older than 24 h:
+  the first refresh blocks setup as before, and a failure raises
+  `ConfigEntryNotReady`. A snapshot is only ever a head start; a bad one
+  costs a cold start, never a wrong value.
+- **Station observations still block setup.** They are one small request,
+  and a measurement from before the restart must not be shown as current.
+- **The station inventory is not persisted.** It decides which sensors are
+  created and which registry entries are removed, so it is read fresh at
+  every start, once per Home Assistant instance rather than once per entry.
+
+This replaces the last sentence of the concurrency note ("The first refresh
+still blocks setup and setup does not time out").
+
+**One limiter per instance.** The semaphore of the concurrency note is
+shared by all config entries of a Home Assistant instance instead of being
+owned by each entry's backend, so any number of entries together stays at
+`OGD_MAX_CONCURRENT_REQUESTS`. Per entry, eight point entries were allowed
+48 requests in flight, and after a restart they all tick at the same moment.
+
+Section 1 stays as written: the store is the only source for forecast
+entities and keeps the last good series. The snapshot extends "last good"
+across a restart; the 24 h limit is where a held-over forecast stops being
+one.
