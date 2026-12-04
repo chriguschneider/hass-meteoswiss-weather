@@ -11,6 +11,7 @@ using the matching section below as release notes.
 
 ### Changed
 
+- With several locations, the integration no longer sends more requests at once to MeteoSwiss than with one location.
 - With several locations, Home Assistant starts a little faster: the station list is downloaded once instead of once per location.
 - Home Assistant starts faster: after a restart the forecast is shown from the last saved state and refreshed in the background, instead of being downloaded again before the integration finishes loading. A restart no longer costs a full forecast download when MeteoSwiss has published nothing new.
 

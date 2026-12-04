@@ -156,7 +156,11 @@ class BulkCsvBackend:
     hourly paths never download the same file twice for a run (issue #123).
     """
 
-    def __init__(self, session: aiohttp.ClientSession) -> None:
+    def __init__(
+        self,
+        session: aiohttp.ClientSession,
+        limiter: asyncio.Semaphore | None = None,
+    ) -> None:
         self._session = session
         # One shared limiter across every file of a refresh (issue #132, ADR-0008).
         # A cold refresh fans out ~19 files, each row-addressed with several
@@ -165,7 +169,13 @@ class BulkCsvBackend:
         # the requests in flight to :data:`OGD_MAX_CONCURRENT_REQUESTS`, so the
         # daily and hourly paths together stay a steady trickle instead of a burst.
         # Bound on the fetch loop, so it is created here and reused across ticks.
-        self._limiter = asyncio.Semaphore(OGD_MAX_CONCURRENT_REQUESTS)
+        # A caller with several backends (one per config entry in Home Assistant)
+        # passes one shared semaphore so the cap holds across all of them.
+        self._limiter = (
+            limiter
+            if limiter is not None
+            else asyncio.Semaphore(OGD_MAX_CONCURRENT_REQUESTS)
+        )
         # One :class:`FileHint` per parameter (ADR-0008, issue #121): the file's
         # layout, the UTC day it was learned on and the byte positions of the
         # point's rows (point-major block start, date-major row geometry, header,
