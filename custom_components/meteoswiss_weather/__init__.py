@@ -76,6 +76,7 @@ from .ogd import (
     fetch_points,
     fetch_pollen_datainventory,
 )
+from .ogd.const import OGD_MAX_CONCURRENT_REQUESTS
 
 # ``import_history`` service (B12b, ADR-0007): a one-off, user-triggered import
 # of a station's official hourly history into long-term statistics. Nothing polls
@@ -254,6 +255,28 @@ class _InventorySlot:
     task: asyncio.Task[dict[str, frozenset[str]]] | None = None
 
 
+def _build_backend(
+    hass: HomeAssistant, session: aiohttp.ClientSession
+) -> ForecastBackend:
+    """Build the forecast backend for one entry.
+
+    Every ``BulkCsvBackend`` of the instance shares one request limiter, so the
+    cap of ``OGD_MAX_CONCURRENT_REQUESTS`` in flight holds across all config
+    entries and not per entry (issue #296, ADR-0008). The semaphore is created
+    lazily, lives in ``hass.data`` across reloads and holds no state to clear.
+    A replaced factory (tests, a future backend) is called with the session only.
+    """
+    if _backend_factory is not BulkCsvBackend:
+        return _backend_factory(session)
+    domain_data = hass.data.setdefault(DOMAIN, {})
+    limiter = domain_data.get("request_limiter")
+    if limiter is None:
+        limiter = domain_data["request_limiter"] = asyncio.Semaphore(
+            OGD_MAX_CONCURRENT_REQUESTS
+        )
+    return BulkCsvBackend(session, limiter=limiter)
+
+
 async def _async_shared_inventory(
     hass: HomeAssistant,
     name: str,
@@ -355,7 +378,7 @@ async def async_setup_entry(
     await _async_migrate_point_height(hass, entry, session)
     point = _point_from_entry(entry)
     station_abbr = str(entry.data[CONF_STATION_ABBR])
-    backend: ForecastBackend = _backend_factory(session)
+    backend = _build_backend(hass, session)
     hourly_enabled = bool(entry.options.get(CONF_HOURLY_FORECAST, False))
     hourly_horizon_days = int(
         entry.options.get(CONF_HOURLY_HORIZON_DAYS, DEFAULT_HOURLY_HORIZON_DAYS)

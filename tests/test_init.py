@@ -832,3 +832,36 @@ async def test_inventory_is_parsed_off_the_event_loop(
 
     assert threads
     assert all(t is not threading.main_thread() for t in threads)
+
+
+async def test_point_entries_share_one_request_limiter(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    mock_ogd: AiohttpClientMocker,
+) -> None:
+    """Every forecast backend of the instance gets the same semaphore, and a
+    reload keeps using it (#296, ADR-0008)."""
+    from custom_components.meteoswiss_weather.ogd import BulkCsvBackend
+
+    limiters: list[object] = []
+    real_init = BulkCsvBackend.__init__
+
+    def spy(self, session, limiter=None):  # noqa: ANN001, ANN202
+        real_init(self, session, limiter)
+        limiters.append(self._limiter)
+
+    config_entry.add_to_hass(hass)
+    second = _second_entry()
+    second.add_to_hass(hass)
+    with patch.object(BulkCsvBackend, "__init__", spy):
+        await hass.config_entries.async_setup(config_entry.entry_id)
+        await hass.async_block_till_done()
+        assert len(limiters) == 2
+        assert limiters[0] is limiters[1]
+        assert limiters[0] is hass.data[DOMAIN]["request_limiter"]
+
+        await hass.config_entries.async_reload(config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert len(limiters) == 3
+    assert all(lim is limiters[0] for lim in limiters)

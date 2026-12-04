@@ -1850,3 +1850,33 @@ async def test_fetch_hourly_bounds_requests_in_flight() -> None:
 
     assert session.max_in_flight <= OGD_MAX_CONCURRENT_REQUESTS
     assert session.max_in_flight > 1
+
+
+@freeze_time(datetime(2026, 8, 27, 0, 0, tzinfo=UTC))
+async def test_shared_limiter_bounds_requests_across_backends() -> None:
+    """Two backends given one semaphore, refreshing together, never exceed
+    OGD_MAX_CONCURRENT_REQUESTS requests in flight between them (#296)."""
+    from custom_components.meteoswiss_weather.ogd.const import (
+        OGD_MAX_CONCURRENT_REQUESTS,
+    )
+
+    params = (*DAILY_REQUIRED_PARAMS, *DAILY_BLOCK_PARAMS)
+    session = _ConcurrencyTrackingSession(_bodies_for(params))
+    limiter = asyncio.Semaphore(OGD_MAX_CONCURRENT_REQUESTS)
+    first = BulkCsvBackend(session, limiter=limiter)
+    second = BulkCsvBackend(session, limiter=limiter)
+    await asyncio.gather(
+        first.fetch_daily(_koeniz_point(), run=_run_with(params)),
+        second.fetch_daily(_koeniz_point(), run=_run_with(params)),
+    )
+
+    assert session.max_in_flight <= OGD_MAX_CONCURRENT_REQUESTS
+    assert session.max_in_flight > 1
+
+
+async def test_backend_without_limiter_has_its_own() -> None:
+    """Without a limiter each backend keeps its own semaphore, as before."""
+    session = _ConcurrencyTrackingSession({})
+    assert BulkCsvBackend(session)._limiter is not BulkCsvBackend(session)._limiter
+    shared = asyncio.Semaphore(2)
+    assert BulkCsvBackend(session, limiter=shared)._limiter is shared
