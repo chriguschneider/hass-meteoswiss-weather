@@ -36,8 +36,10 @@ clear it as soon as parsing succeeds again.
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
+from typing import Any
 
 import aiohttp
 from homeassistant.config_entries import ConfigEntry
@@ -57,6 +59,7 @@ from .const import (
     DEFAULT_HOURLY_HORIZON_DAYS,
     DOMAIN,
     FORECAST_CHECK_INTERVAL,
+    FORECAST_SNAPSHOT_MAX_AGE,
     HINTS_SAVE_DELAY,
     HOURLY_CANARY_HOURS,
     HOURLY_FAR_MAX_AGE,
@@ -191,6 +194,26 @@ class ForecastData:
 # so on a coordinator tick its whole-run text is usually already in the shared
 # cache — the canary then costs nothing (ADR-0008 section 3, issue #125).
 _POINT_MAJOR_CANARY_PARAM = HOURLY_WIND_SPEED
+
+# The HourlyRefresher's per-tier stamps carried by the forecast snapshot (#295);
+# each names the private attribute ``_<name>``.
+_REFRESHER_STAMPS: tuple[str, ...] = (
+    "date_major_run",
+    "near_fetch",
+    "far_fetch",
+    "point_major_run",
+    "point_major_fetch",
+)
+
+
+def _aware_utc(raw: Any) -> datetime:
+    """An ISO string as an aware UTC datetime; raises on anything else."""
+    if not isinstance(raw, str):
+        raise TypeError(f"not a datetime string: {raw!r}")
+    parsed = datetime.fromisoformat(raw)
+    if parsed.tzinfo is None:
+        raise ValueError(f"naive datetime: {raw!r}")
+    return parsed.astimezone(UTC)
 
 
 class DailyTrafficAccumulator:
@@ -389,6 +412,28 @@ class HourlyRefresher:
             if stamp is not None
         ]
         return max(stamps) if stamps else None
+
+    def export_stamps(self) -> dict[str, str | None]:
+        """The tiers' refresh stamps as ISO strings, for the snapshot (#295)."""
+        return {
+            name: stamp.isoformat() if stamp is not None else None
+            for name in _REFRESHER_STAMPS
+            for stamp in (getattr(self, f"_{name}"),)
+        }
+
+    def import_stamps(self, data: Any) -> None:
+        """Restore what :meth:`export_stamps` produced.
+
+        All-or-nothing: every stamp is parsed before any is assigned, so a
+        malformed payload raises (``KeyError``/``TypeError``/``ValueError``)
+        and leaves the refresher as it was.
+        """
+        parsed: dict[str, datetime | None] = {}
+        for name in _REFRESHER_STAMPS:
+            raw = data[name]
+            parsed[name] = None if raw is None else _aware_utc(raw)
+        for name, stamp in parsed.items():
+            setattr(self, f"_{name}", stamp)
 
     async def async_refresh(self, run: Run | None) -> bool:
         """Refresh whichever tiers are due for ``run``; return if the store changed.
@@ -821,6 +866,7 @@ class ForecastCoordinator(DataUpdateCoordinator[ForecastData]):
         hourly_temp_percentiles: bool = False,
         hints_store: Store | None = None,
         traffic_store: Store | None = None,
+        forecast_store: Store | None = None,
     ) -> None:
         super().__init__(
             hass,
@@ -849,6 +895,24 @@ class ForecastCoordinator(DataUpdateCoordinator[ForecastData]):
         # sensors survive a restart within the day without resetting to zero.
         self._traffic_store = traffic_store
         self.traffic = DailyTrafficAccumulator()
+        # Forecast snapshot (issue #295, ADR-0008 amendment 2026-12-04): restored
+        # by :meth:`async_restore_snapshot` at setup and saved, debounced, after a
+        # tick that changed it. ``_saved_snapshot_key`` is the change key of the
+        # last written (or restored) snapshot.
+        self._forecast_store = forecast_store
+        self._saved_snapshot_key: dict[str, Any] | None = None
+        # Whether a usable snapshot was restored at setup; for diagnostics.
+        self.forecast_restored = False
+        # What the snapshot's fingerprint must match for it to be restored: the
+        # point and every option that changes which hourly series are held.
+        self._fingerprint: dict[str, Any] = {
+            "point_id": point.point_id,
+            "point_type_id": point.point_type_id,
+            "hourly_enabled": hourly_enabled,
+            "hourly_horizon_days": hourly_horizon_days,
+            "cloud_layers": hourly_cloud_layers,
+            "temp_percentiles": hourly_temp_percentiles,
+        }
         # Timestamp of the run the current daily data came from; exposed for
         # diagnostics and used to skip re-downloading an unchanged run.
         self.last_run: datetime | None = None
@@ -993,6 +1057,10 @@ class ForecastCoordinator(DataUpdateCoordinator[ForecastData]):
         # Persist the backend's fetch hints when this tick changed them, so the
         # next restart is warm (issue #133). Debounced and no-op on no change.
         self._save_hints_if_changed()
+        # Persist the forecast state when this tick changed it, so a restart
+        # shows it at once (issue #295). The daily list is this tick's, not
+        # ``self.data``, which still holds the previous tick's.
+        self._save_snapshot_if_changed(daily)
         # Accumulate bytes and requests into the daily traffic counters so the
         # diagnostic sensors can show what today's fetches cost (issue #146).
         # pop_fetch_totals() is duck-typed: a FakeBackend without it is treated as
@@ -1052,6 +1120,126 @@ class ForecastCoordinator(DataUpdateCoordinator[ForecastData]):
             return
         self._saved_hints = hints
         self._hints_store.async_delay_save(lambda: hints, HINTS_SAVE_DELAY)
+
+    def _snapshot(self, daily: list[DailyForecast]) -> dict[str, Any]:
+        """The forecast state to persist, as a JSON-serialisable dict (#295)."""
+        export_daily = getattr(self._backend, "export_daily_state", None)
+        return {
+            "fingerprint": dict(self._fingerprint),
+            "last_run": self.last_run.isoformat() if self.last_run else None,
+            "daily": [day.to_dict() for day in daily],
+            "store": self.store.to_dict(),
+            "refresher": self.hourly_refresher.export_stamps(),
+            "backend_daily": export_daily() if export_daily is not None else None,
+        }
+
+    @staticmethod
+    def _snapshot_change_key(snapshot: dict[str, Any]) -> dict[str, Any]:
+        """``snapshot`` without the series' hour values.
+
+        Every tick prunes the hour that just passed, so comparing the values
+        would write the file once an hour for nothing. A real change to a
+        series always moves its provenance (``put`` and ``confirm`` stamp the
+        fetch time), so the provenance stands in for the values.
+        """
+        store = snapshot["store"]
+        return {
+            **snapshot,
+            "store": {
+                **store,
+                "series": {
+                    param: series["provenance"]
+                    for param, series in store["series"].items()
+                },
+            },
+        }
+
+    def _save_snapshot_if_changed(self, daily: list[DailyForecast]) -> None:
+        """Schedule a debounced snapshot save when this tick changed it (#295)."""
+        if self._forecast_store is None:
+            return
+        snapshot = self._snapshot(daily)
+        key = self._snapshot_change_key(snapshot)
+        if key == self._saved_snapshot_key:
+            return
+        self._saved_snapshot_key = key
+        self._forecast_store.async_delay_save(lambda: snapshot, HINTS_SAVE_DELAY)
+
+    async def async_restore_snapshot(self) -> bool:
+        """Restore the persisted forecast state; return whether it was usable.
+
+        Called once at setup, before any refresh (issue #295, ADR-0008
+        amendment 2026-12-04). A snapshot is used only when it parses, was
+        taken for this entry's point and hourly options, its run is younger than
+        :data:`FORECAST_SNAPSHOT_MAX_AGE`, and at least one of its days is not
+        over yet. Anything else is a cold start, logged at debug: a snapshot is
+        only ever a head start, a bad one never shows a wrong value.
+
+        When usable, the store (the object the refresher holds), the tier
+        stamps, ``last_run`` and the backend's last daily bundle are filled, and
+        the daily forecast is published so entities are available at platform
+        setup. Passed days and passed hours are dropped.
+        """
+        if self._forecast_store is None:
+            return False
+        try:
+            stored = await self._forecast_store.async_load()
+        except (HomeAssistantError, ValueError, OSError) as err:
+            _LOGGER.debug("forecast snapshot unreadable, starting cold: %s", err)
+            return False
+        if stored is None:
+            return False
+        try:
+            if not isinstance(stored, Mapping):
+                raise TypeError("not a mapping")
+            if stored["fingerprint"] != self._fingerprint:
+                _LOGGER.debug(
+                    "forecast snapshot is for another point or other hourly "
+                    "options, starting cold"
+                )
+                return False
+            last_run = _aware_utc(stored["last_run"])
+            if dt_util.utcnow() - last_run >= FORECAST_SNAPSHOT_MAX_AGE:
+                _LOGGER.debug(
+                    "forecast snapshot run %s is too old, starting cold",
+                    last_run.isoformat(),
+                )
+                return False
+            raw_daily = stored["daily"]
+            if not isinstance(raw_daily, list):
+                raise TypeError("daily is not a list")
+            today = dt_util.now().date()
+            daily = [
+                day
+                for day in (DailyForecast.from_dict(raw) for raw in raw_daily)
+                if day.date >= today
+            ]
+            if not daily:
+                _LOGGER.debug("forecast snapshot has only passed days, starting cold")
+                return False
+            store = ForecastStore.from_dict(stored["store"])
+            # All-or-nothing, so the last step that can fail; nothing has been
+            # changed before it.
+            self.hourly_refresher.import_stamps(stored["refresher"])
+        except (AttributeError, KeyError, TypeError, ValueError) as err:
+            _LOGGER.debug("forecast snapshot malformed, starting cold: %s", err)
+            return False
+
+        store.prune(dt_util.utcnow().replace(minute=0, second=0, microsecond=0))
+        self.store.restore_from(store)
+        self.last_run = last_run
+        import_daily = getattr(self._backend, "import_daily_state", None)
+        if import_daily is not None:
+            import_daily(stored.get("backend_daily"))
+        self.forecast_restored = True
+        self.async_set_updated_data(ForecastData(daily=daily))
+        # What was just restored is what the file holds, less what has passed,
+        # so a following tick that changes nothing does not write it again.
+        self._saved_snapshot_key = self._snapshot_change_key(self._snapshot(daily))
+        _LOGGER.debug(
+            "restored the forecast of run %s from storage", last_run.isoformat()
+        )
+        return True
 
     async def async_load_traffic(self) -> None:
         """Restore the daily traffic totals from disk.
