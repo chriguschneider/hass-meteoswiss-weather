@@ -49,6 +49,8 @@ from .const import (
     DEFAULT_HOURLY_HORIZON_DAYS,
     DOMAIN,
     ENTRY_TYPE_SNOW_STATION,
+    FORECAST_STORAGE_KEY,
+    FORECAST_STORAGE_VERSION,
     HINTS_STORAGE_KEY,
     HINTS_STORAGE_VERSION,
     INVENTORY_CACHE_TTL,
@@ -181,6 +183,16 @@ def _traffic_store(hass: HomeAssistant, entry: ConfigEntry) -> Store:
     """
     key = f"{TRAFFIC_STORAGE_KEY}.{entry.entry_id}"
     return Store(hass, TRAFFIC_STORAGE_VERSION, key)
+
+
+def _forecast_store(hass: HomeAssistant, entry: ConfigEntry) -> Store:
+    """The per-entry store for the forecast snapshot (issue #295, ADR-0008).
+
+    Holds the last forecast so a restart shows it at once and refreshes it in
+    the background. Keyed by entry id and removed with the entry.
+    """
+    key = f"{FORECAST_STORAGE_KEY}.{entry.entry_id}"
+    return Store(hass, FORECAST_STORAGE_VERSION, key)
 
 
 def _point_from_entry(entry: ConfigEntry) -> ForecastPoint:
@@ -370,6 +382,7 @@ async def async_setup_entry(
         hourly_temp_percentiles=hourly_temp_percentiles,
         hints_store=_hints_store(hass, entry),
         traffic_store=_traffic_store(hass, entry),
+        forecast_store=_forecast_store(hass, entry),
     )
 
     # Restore the backend's fetch-ladder hints before the first refresh so it is
@@ -379,11 +392,25 @@ async def async_setup_entry(
     # Restore today's traffic totals so the diagnostic sensors survive a restart
     # within the day without resetting to zero (issue #146).
     await forecast_coordinator.async_load_traffic()
+    # Restore the last forecast (issue #295, ADR-0008 amendment 2026-12-04).
+    forecast_restored = await forecast_coordinator.async_restore_snapshot()
     entry.async_on_unload(forecast_coordinator.async_start_daily_reset())
 
     # A first-refresh failure raises ConfigEntryNotReady so HA retries setup.
+    # The station observation always blocks: a measurement from before the
+    # restart must not be shown as current.
     await station_coordinator.async_config_entry_first_refresh()
-    await forecast_coordinator.async_config_entry_first_refresh()
+    if forecast_restored:
+        # The entities already have the restored forecast, so the normal tick
+        # runs in the background: it never delays setup or Home Assistant's
+        # start, is cancelled on unload, and a failure keeps the restored data.
+        entry.async_create_background_task(
+            hass,
+            forecast_coordinator.async_refresh(),
+            f"{DOMAIN} forecast refresh {entry.entry_id}",
+        )
+    else:
+        await forecast_coordinator.async_config_entry_first_refresh()
 
     # The remaining fetches are all non-fatal, so they run concurrently:
     # - the data inventory tells which parameters the station measures; if it is
@@ -590,9 +617,11 @@ async def async_remove_entry(
 ) -> None:
     """Drop the entry's persisted stores when the entry is removed.
 
-    The hints (issue #133) and the traffic totals (issue #146) are per-entry
-    caches that are meaningless once the entry is gone, so both store files are
-    removed rather than left behind under ``.storage/``.
+    The hints (issue #133), the traffic totals (issue #146) and the forecast
+    snapshot (issue #295) are per-entry caches that are meaningless once the
+    entry is gone, so the store files are removed rather than left behind under
+    ``.storage/``.
     """
     await _hints_store(hass, entry).async_remove()
     await _traffic_store(hass, entry).async_remove()
+    await _forecast_store(hass, entry).async_remove()

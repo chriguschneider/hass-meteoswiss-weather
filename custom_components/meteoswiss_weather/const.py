@@ -181,3 +181,14 @@ HINTS_SAVE_DELAY = 30
 # writes to storage when the value actually changes (a new fetch happened).
 TRAFFIC_STORAGE_VERSION = 1
 TRAFFIC_STORAGE_KEY = f"{DOMAIN}.traffic"
+
+# Persisted forecast snapshot (issue #295, ADR-0008 amendment 2026-12-04): the
+# store's series, the daily forecast, the hourly tiers' refresh stamps and the
+# backend's last daily bundle, saved per config entry (debounced by
+# HINTS_SAVE_DELAY, only on a change) and restored at setup so a restart shows
+# the forecast at once and refreshes it in the background. A snapshot whose run
+# is older than FORECAST_SNAPSHOT_MAX_AGE is ignored: the amendment's limit of
+# where a held-over forecast stops being one.
+FORECAST_STORAGE_VERSION = 1
+FORECAST_STORAGE_KEY = f"{DOMAIN}.forecast"
+FORECAST_SNAPSHOT_MAX_AGE = timedelta(hours=24)

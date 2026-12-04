@@ -298,6 +298,15 @@ class ForecastStore:
                     _LOGGER.debug("ignoring stored streak for %s", param)
         return store
 
+    def restore_from(self, other: ForecastStore) -> None:
+        """Replace this store's content with ``other``'s, in place.
+
+        The coordinator and its ``HourlyRefresher`` hold the same store object,
+        so a warm start (issue #295) fills that object rather than swapping it.
+        """
+        self._series = dict(other._series)
+        self._escalation_streaks = dict(other._escalation_streaks)
+
     def get(self, param: str) -> Series | None:
         """The stored series for ``param``, or ``None``."""
         return self._series.get(param)

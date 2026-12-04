@@ -108,6 +108,9 @@ async def async_get_config_entry_diagnostics(
                 # they are kept small; this only reports that a warm start
                 # happened.
                 "hints_restored": fc.hints_restored,
+                # Whether the forecast was restored from the snapshot at setup
+                # (issue #295); the snapshot itself is not dumped.
+                "forecast_restored": fc.forecast_restored,
                 "hourly": {
                     "enabled": fc.hourly_refresher.enabled,
                     "last_fetch": (
