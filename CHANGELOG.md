@@ -9,11 +9,30 @@ using the matching section below as release notes.
 
 ## [Unreleased]
 
-### Changed
+## [v1.1.0] — 2026-12-04
 
-- With several locations, the integration no longer sends more requests at once to MeteoSwiss than with one location.
-- With several locations, Home Assistant starts a little faster: the station list is downloaded once instead of once per location.
-- Home Assistant starts faster: after a restart the forecast is shown from the last saved state and refreshed in the background, instead of being downloaded again before the integration finishes loading. A restart no longer costs a full forecast download when MeteoSwiss has published nothing new.
+![Home Assistant's integration startup times after a restart: MeteoSwiss Weather takes 1.38 seconds, where version 1.0.0 was the slowest integration at 68.6 seconds.](https://raw.githubusercontent.com/chriguschneider/hass-meteoswiss-weather/master/docs/images/startup-time.png)
+
+**Home Assistant restarts faster.** After a restart the integration shows the last forecast right away and checks MeteoSwiss in the background, instead of downloading the whole forecast again first. On a Raspberry Pi 5 with sixteen locations its startup time dropped from 68.6 seconds to about 1.4 seconds.
+
+**What you need to do:** nothing. The first restart after updating is still slow, because no forecast has been saved yet; from the second restart on it is fast.
+
+### Details
+
+#### Changed
+
+- Faster restart: the forecast of each location is saved and shown again at startup, then refreshed in the background. When MeteoSwiss has published nothing new since, the restart downloads almost nothing. A saved forecast older than 24 hours is not used; then startup waits for the download as before. Station measurements are always fetched before the location finishes loading, so an old measurement is never shown as current.
+- With several locations, the integration no longer sends more requests at once to MeteoSwiss than with one location (at most six).
+- With several locations, the station list is downloaded once instead of once per location, and reading it no longer slows Home Assistant down while it starts.
+
+#### Added
+
+- Diagnostics show `forecast_restored`: whether the last start used the saved forecast.
+- Each location keeps its saved forecast in `.storage/meteoswiss_weather.forecast.<entry id>` (30 to 90 KB). The file is removed together with the location.
+
+#### Under the hood
+
+- ADR-0008 has an amendment for the saved forecast and the shared request limit; `docs/ogd.md` describes both.
 
 ## [v1.0.0] — 2026-11-26
 
@@ -780,7 +799,8 @@ integration produces a weather entity (see the tracking issue in the README).
   tag-triggered release gate with a zip asset, and the opt-in Claude agent
   workflows (label, mention, autopilot, reviewer)
 
-[Unreleased]: https://github.com/chriguschneider/hass-meteoswiss-weather/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/chriguschneider/hass-meteoswiss-weather/compare/v1.1.0...HEAD
+[v1.1.0]: https://github.com/chriguschneider/hass-meteoswiss-weather/compare/v1.0.0...v1.1.0
 [v1.0.0]: https://github.com/chriguschneider/hass-meteoswiss-weather/compare/v0.10.1...v1.0.0
 [v0.10.1]: https://github.com/chriguschneider/hass-meteoswiss-weather/compare/v0.10.0...v0.10.1
 [v0.10.0]: https://github.com/chriguschneider/hass-meteoswiss-weather/compare/v0.9.0...v0.10.0
