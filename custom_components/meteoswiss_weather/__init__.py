@@ -7,8 +7,9 @@ the resolved forecast point, station and forecast backend, on
 
 from __future__ import annotations
 
+import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -50,6 +51,7 @@ from .const import (
     ENTRY_TYPE_SNOW_STATION,
     HINTS_STORAGE_KEY,
     HINTS_STORAGE_VERSION,
+    INVENTORY_CACHE_TTL,
     TRAFFIC_STORAGE_KEY,
     TRAFFIC_STORAGE_VERSION,
 )
@@ -231,6 +233,93 @@ async def _async_migrate_point_height(
     )
 
 
+@dataclass
+class _InventorySlot:
+    """One shared data inventory: the last good result and any in-flight fetch."""
+
+    fetched_at: datetime | None = None
+    value: dict[str, frozenset[str]] | None = None
+    task: asyncio.Task[dict[str, frozenset[str]]] | None = None
+
+
+async def _async_shared_inventory(
+    hass: HomeAssistant,
+    name: str,
+    fetch: Callable[[], Awaitable[dict[str, frozenset[str]]]],
+) -> dict[str, frozenset[str]]:
+    """Fetch a data inventory once per instance, shared between config entries.
+
+    Entries setting up at the same time await one in-flight fetch; a successful
+    result is reused for ``INVENTORY_CACHE_TTL``. A failure is not cached and
+    propagates to every waiter, so the next entry or reload tries again.
+    """
+    slots: dict[str, _InventorySlot] = hass.data.setdefault(DOMAIN, {}).setdefault(
+        "inventories", {}
+    )
+    slot = slots.setdefault(name, _InventorySlot())
+    now = dt_util.utcnow()
+    if (
+        slot.value is not None
+        and slot.fetched_at is not None
+        and now - slot.fetched_at < INVENTORY_CACHE_TTL
+    ):
+        return slot.value
+
+    if slot.task is None:
+
+        async def _run() -> dict[str, frozenset[str]]:
+            result = await fetch()
+            slot.value = result
+            slot.fetched_at = dt_util.utcnow()
+            return result
+
+        slot.task = hass.async_create_task(_run(), f"meteoswiss {name} inventory")
+    task = slot.task
+    try:
+        # Shield so one entry's cancellation does not cancel the others' fetch.
+        return await asyncio.shield(task)
+    finally:
+        # Cleared here, not inside the task: Home Assistant starts tasks eagerly,
+        # so a fetch that fails without suspending finishes before ``slot.task``
+        # is assigned and would otherwise leave a finished task behind.
+        if task.done() and slot.task is task:
+            slot.task = None
+
+
+async def _async_station_parameters(
+    hass: HomeAssistant, session: aiohttp.ClientSession, station_abbr: str
+) -> frozenset[str] | None:
+    """Parameters the station measures; ``None`` when the inventory is unavailable."""
+    try:
+        inventory = await _async_shared_inventory(
+            hass, "smn", lambda: fetch_datainventory(session)
+        )
+    except OgdError:
+        return None
+    return inventory.get(station_abbr.upper())
+
+
+async def _async_pollen_setup(
+    hass: HomeAssistant,
+    session: aiohttp.ClientSession,
+    pollen_coordinator: PollenCoordinator,
+    pollen_abbr: str,
+) -> frozenset[str] | None:
+    """Refresh the pollen coordinator and look up the station's taxa (non-fatal)."""
+
+    async def _inventory() -> frozenset[str] | None:
+        try:
+            inventory = await _async_shared_inventory(
+                hass, "pollen", lambda: fetch_pollen_datainventory(session)
+            )
+        except OgdError:
+            return None
+        return inventory.get(pollen_abbr.upper())
+
+    _, taxa = await asyncio.gather(pollen_coordinator.async_refresh(), _inventory())
+    return taxa
+
+
 async def async_setup_entry(
     hass: HomeAssistant, entry: MeteoSwissConfigEntry
 ) -> bool:
@@ -296,34 +385,20 @@ async def async_setup_entry(
     await station_coordinator.async_config_entry_first_refresh()
     await forecast_coordinator.async_config_entry_first_refresh()
 
-    # Fetch the data inventory to know which parameters the station measures.
-    # Non-fatal: if unavailable, sensor.py creates all sensors as a safe fallback.
-    station_parameters: frozenset[str] | None = None
-    try:
-        inventory = await fetch_datainventory(session)
-        station_parameters = inventory.get(station_abbr.upper())
-    except OgdError:
-        pass
-
-    # Pollen coordinator (ADR-0005): only when the option is on.
-    # The first refresh is non-fatal — pollen is opt-in and an unavailable
-    # pollen station should not block the whole entry from loading.
+    # The remaining fetches are all non-fatal, so they run concurrently:
+    # - the data inventory tells which parameters the station measures; if it is
+    #   unavailable, sensor.py creates all sensors as a safe fallback;
+    # - pollen (ADR-0005) is opt-in, an unavailable pollen station must not block
+    #   the entry;
+    # - the optional precipitation-only station (ADR-0006, #70) is a second
+    #   10-minute conditional poll, non-fatal for the same reason.
     pollen_coordinator: PollenCoordinator | None = None
-    pollen_inventory: frozenset[str] | None = None
+    pollen_abbr = ""
     if entry.options.get(CONF_POLLEN):
         pollen_abbr = str(entry.options.get(CONF_POLLEN_STATION, ""))
         if pollen_abbr:
             pollen_coordinator = PollenCoordinator(hass, entry, session, pollen_abbr)
-            await pollen_coordinator.async_refresh()
-            try:
-                pollen_inv_all = await fetch_pollen_datainventory(session)
-                pollen_inventory = pollen_inv_all.get(pollen_abbr.upper())
-            except OgdError:
-                pass
 
-    # Optional precipitation-only station (ADR-0006, #70): a second 10-minute
-    # conditional poll, only when the user picked one. Non-fatal like pollen —
-    # an unavailable opt-in station must not block the whole entry from loading.
     precip_coordinator: PrecipStationCoordinator | None = None
     precip_abbr = str(entry.data.get(CONF_PRECIP_STATION_ABBR, ""))
     precip_name = str(entry.data.get(CONF_PRECIP_STATION_NAME, ""))
@@ -331,7 +406,26 @@ async def async_setup_entry(
         precip_coordinator = PrecipStationCoordinator(
             hass, entry, session, precip_abbr
         )
-        await precip_coordinator.async_refresh()
+
+    async def _no_pollen() -> None:
+        return None
+
+    async def _no_precip() -> None:
+        return None
+
+    station_parameters, pollen_inventory, _ = await asyncio.gather(
+        _async_station_parameters(hass, session, station_abbr),
+        (
+            _async_pollen_setup(hass, session, pollen_coordinator, pollen_abbr)
+            if pollen_coordinator is not None
+            else _no_pollen()
+        ),
+        (
+            precip_coordinator.async_refresh()
+            if precip_coordinator is not None
+            else _no_precip()
+        ),
+    )
 
     entry.runtime_data = MeteoSwissRuntimeData(
         station_coordinator=station_coordinator,

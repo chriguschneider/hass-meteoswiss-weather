@@ -7,6 +7,7 @@ via the ``mock_ogd`` fixture (conftest.py); no test hits the network.
 
 from __future__ import annotations
 
+import threading
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
@@ -23,13 +24,20 @@ from custom_components.meteoswiss_weather.const import (
     CONF_POINT_ID,
     CONF_POINT_NAME,
     CONF_POINT_TYPE_ID,
+    CONF_POLLEN,
+    CONF_POLLEN_STATION,
     CONF_POSTAL_CODE,
     CONF_STATION_ABBR,
     CONF_STATION_NAME,
     DOMAIN,
     HOURLY_FAR_MAX_AGE,
+    INVENTORY_CACHE_TTL,
 )
-from custom_components.meteoswiss_weather.ogd import OgdConnectionError, OgdError
+from custom_components.meteoswiss_weather.ogd import (
+    OgdConnectionError,
+    OgdError,
+    stations,
+)
 from custom_components.meteoswiss_weather.ogd.const import (
     DAILY_BLOCK_PARAMS,
     DAILY_REQUIRED_PARAMS,
@@ -679,3 +687,148 @@ async def test_stored_none_height_is_not_looked_up_again(
     await hass.async_block_till_done()
 
     assert _points_calls(mock_ogd) == 0
+
+
+# --- Shared data inventory (#294) -------------------------------------------
+
+_SMN_INVENTORY = "ogd-smn_meta_datainventory.csv"
+_POLLEN_INVENTORY = "ogd-pollen_meta_datainventory.csv"
+
+
+def _inventory_calls(aioclient_mock: AiohttpClientMocker, name: str) -> int:
+    return sum(
+        1 for _m, url, *_ in aioclient_mock.mock_calls if url.path.endswith(name)
+    )
+
+
+def _second_entry(pollen: bool = False) -> MockConfigEntry:
+    return MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            CONF_POINT_ID: 309801,
+            CONF_POINT_TYPE_ID: 2,
+            CONF_POSTAL_CODE: "3099",
+            CONF_POINT_NAME: "Zwei",
+            CONF_STATION_ABBR: _STATION_ABBR,
+            CONF_STATION_NAME: "Bern / Zollikofen",
+            CONF_POINT_HEIGHT: 540.0,
+        },
+        options={CONF_POLLEN: True, CONF_POLLEN_STATION: "PBE"} if pollen else {},
+        title="Zwei",
+        unique_id="2-309801",
+    )
+
+
+async def test_two_entries_fetch_the_station_inventory_once(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    mock_ogd: AiohttpClientMocker,
+) -> None:
+    config_entry.add_to_hass(hass)
+    second = _second_entry()
+    second.add_to_hass(hass)
+
+    await hass.config_entries.async_setup(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert second.state is ConfigEntryState.LOADED
+    assert _inventory_calls(mock_ogd, _SMN_INVENTORY) == 1
+    assert config_entry.runtime_data.station_parameters
+    assert (
+        second.runtime_data.station_parameters
+        == config_entry.runtime_data.station_parameters
+    )
+
+
+async def test_two_entries_fetch_the_pollen_inventory_once(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    mock_ogd_pollen: AiohttpClientMocker,
+) -> None:
+    first = MockConfigEntry(
+        domain=DOMAIN,
+        data=dict(config_entry.data),
+        options={CONF_POLLEN: True, CONF_POLLEN_STATION: "PBE"},
+        title="Eins",
+        unique_id="2-309800",
+    )
+    first.add_to_hass(hass)
+    second = _second_entry(pollen=True)
+    second.add_to_hass(hass)
+
+    await hass.config_entries.async_setup(first.entry_id)
+    await hass.async_block_till_done()
+
+    assert _inventory_calls(mock_ogd_pollen, _POLLEN_INVENTORY) == 1
+    assert first.runtime_data.pollen_inventory
+    assert second.runtime_data.pollen_inventory == first.runtime_data.pollen_inventory
+
+
+async def test_failed_inventory_is_not_cached(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    mock_ogd: AiohttpClientMocker,
+) -> None:
+    config_entry.add_to_hass(hass)
+    with patch(
+        "custom_components.meteoswiss_weather.fetch_datainventory",
+        AsyncMock(side_effect=OgdConnectionError("boom")),
+    ):
+        assert await hass.config_entries.async_setup(config_entry.entry_id)
+        await hass.async_block_till_done()
+    assert config_entry.state is ConfigEntryState.LOADED
+    assert config_entry.runtime_data.station_parameters is None
+
+    second = _second_entry()
+    second.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(second.entry_id)
+    await hass.async_block_till_done()
+
+    assert second.state is ConfigEntryState.LOADED
+    assert second.runtime_data.station_parameters
+    assert _inventory_calls(mock_ogd, _SMN_INVENTORY) == 1
+
+
+async def test_inventory_reused_within_ttl_and_refetched_after(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    mock_ogd: AiohttpClientMocker,
+) -> None:
+    start = datetime(2026, 8, 27, 2, 5, tzinfo=UTC)
+    config_entry.add_to_hass(hass)
+    with freeze_time(start) as frozen:
+        await hass.config_entries.async_setup(config_entry.entry_id)
+        await hass.async_block_till_done()
+        assert _inventory_calls(mock_ogd, _SMN_INVENTORY) == 1
+
+        frozen.move_to(start + INVENTORY_CACHE_TTL - timedelta(minutes=1))
+        await hass.config_entries.async_reload(config_entry.entry_id)
+        await hass.async_block_till_done()
+        assert _inventory_calls(mock_ogd, _SMN_INVENTORY) == 1
+
+        frozen.move_to(start + INVENTORY_CACHE_TTL + timedelta(minutes=1))
+        await hass.config_entries.async_reload(config_entry.entry_id)
+        await hass.async_block_till_done()
+        assert _inventory_calls(mock_ogd, _SMN_INVENTORY) == 2
+
+
+async def test_inventory_is_parsed_off_the_event_loop(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    mock_ogd: AiohttpClientMocker,
+) -> None:
+    threads: list[threading.Thread] = []
+    real = stations.parse_datainventory
+
+    def spy(*args, **kwargs):
+        threads.append(threading.current_thread())
+        return real(*args, **kwargs)
+
+    config_entry.add_to_hass(hass)
+    with patch.object(stations, "parse_datainventory", spy):
+        await hass.config_entries.async_setup(config_entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert threads
+    assert all(t is not threading.main_thread() for t in threads)

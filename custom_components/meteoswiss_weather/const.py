@@ -160,6 +160,10 @@ HOURLY_CANARY_HOURS = 6
 # (ADR-0005). Conditional requests (If-None-Match) keep most polls to a 304.
 POLLEN_UPDATE_INTERVAL = timedelta(hours=1)
 
+# How long a successfully fetched data inventory is shared between config
+# entries of one Home Assistant instance (set-up and quick reloads).
+INVENTORY_CACHE_TTL = timedelta(hours=1)
+
 # Persisted fetch-ladder hints (issue #133, ADR-0008). The backend's per-file
 # hints (layout, learned byte positions) live in memory and are lost on every
 # restart or reload, making the next refresh cold (~800 requests / ~2.7 MB of

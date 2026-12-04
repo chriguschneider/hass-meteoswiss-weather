@@ -12,6 +12,8 @@ collection-specific arguments.
 
 from __future__ import annotations
 
+import asyncio
+
 import aiohttp
 
 from .const import (
@@ -124,11 +126,9 @@ async def _fetch_stations_impl[S: Station | PollenStation](
     return stations
 
 
-async def _fetch_datainventory_impl(
-    session: aiohttp.ClientSession, url: str, encoding: str, label: str = ""
-) -> dict[str, frozenset[str]]:
-    response = await get_text(session, url, encoding=encoding)
-    reader = csv_reader(response.body)
+def parse_datainventory(body: str, label: str = "") -> dict[str, frozenset[str]]:
+    """Parse a data-inventory CSV body (blocking; run it in the executor)."""
+    reader = csv_reader(body)
     if (
         reader.fieldnames is None
         or _INV_ABBR not in reader.fieldnames
@@ -147,6 +147,17 @@ async def _fetch_datainventory_impl(
             inventory.setdefault(abbr, set()).add(param)
 
     return {abbr: frozenset(params) for abbr, params in inventory.items()}
+
+
+async def _fetch_datainventory_impl(
+    session: aiohttp.ClientSession, url: str, encoding: str, label: str = ""
+) -> dict[str, frozenset[str]]:
+    response = await get_text(session, url, encoding=encoding)
+    # The file is ~1 MB: parse it off the event loop (ADR-0002).
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(
+        None, parse_datainventory, response.body, label
+    )
 
 
 async def _fetch_current_impl(
