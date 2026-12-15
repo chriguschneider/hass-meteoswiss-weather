@@ -162,6 +162,9 @@ async def get_bytes(
         headers["Range"] = f"bytes={start if start is not None else 0}-" + (
             "" if end is None else str(end)
         )
+        # CloudFront may gzip the CSV and then apply the byte range to the
+        # compressed bytes, which cannot be decoded (#308); ask for the raw bytes.
+        headers["Accept-Encoding"] = "identity"
     if etag:
         headers["If-None-Match"] = etag
 

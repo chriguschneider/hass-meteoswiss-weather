@@ -9,6 +9,10 @@ using the matching section below as release notes.
 
 ## [Unreleased]
 
+### Fixed
+
+- The forecast no longer fails about once a day with "Can not decode content-encoding: gzip"; the forecast sensors stay available.
+
 ## [v1.1.0] — 2026-12-05
 
 ![Home Assistant's integration startup times after a restart: MeteoSwiss Weather takes 1.38 seconds, where version 1.0.0 was the slowest integration at 68.6 seconds.](https://raw.githubusercontent.com/chriguschneider/hass-meteoswiss-weather/master/docs/images/startup-time.png)
