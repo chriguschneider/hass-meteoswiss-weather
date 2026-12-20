@@ -9,9 +9,23 @@ using the matching section below as release notes.
 
 ## [Unreleased]
 
-### Fixed
+## [v1.1.1] — 2026-12-20
 
-- The forecast no longer fails about once a day with "Can not decode content-encoding: gzip"; the forecast sensors stay available.
+![The history of the sensor "High temperature today" with version 1.1.0: three one-hour gaps in 31 hours, each time the forecast could not be read.](https://raw.githubusercontent.com/chriguschneider/hass-meteoswiss-weather/master/docs/images/forecast-gaps.png)
+
+**The forecast no longer drops out for an hour now and then.** Sometimes the MeteoSwiss server sent part of a forecast file in a compressed form that the integration could not read. The forecast sensors were then unavailable until the next hourly update. The integration now asks for the file uncompressed, so the forecast stays available.
+
+**What you need to do:** nothing.
+
+### Details
+
+#### Fixed
+
+- The forecast no longer fails about once a day with "Can not decode content-encoding: gzip"; the forecast sensors stay available. Thanks to @toutcas for the report and the analysis.
+
+#### Under the hood
+
+- CI uses newer versions of its GitHub Actions.
 
 ## [v1.1.0] — 2026-12-05
 
@@ -803,7 +817,8 @@ integration produces a weather entity (see the tracking issue in the README).
   tag-triggered release gate with a zip asset, and the opt-in Claude agent
   workflows (label, mention, autopilot, reviewer)
 
-[Unreleased]: https://github.com/chriguschneider/hass-meteoswiss-weather/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/chriguschneider/hass-meteoswiss-weather/compare/v1.1.1...HEAD
+[v1.1.1]: https://github.com/chriguschneider/hass-meteoswiss-weather/compare/v1.1.0...v1.1.1
 [v1.1.0]: https://github.com/chriguschneider/hass-meteoswiss-weather/compare/v1.0.0...v1.1.0
 [v1.0.0]: https://github.com/chriguschneider/hass-meteoswiss-weather/compare/v0.10.1...v1.0.0
 [v0.10.1]: https://github.com/chriguschneider/hass-meteoswiss-weather/compare/v0.10.0...v0.10.1
