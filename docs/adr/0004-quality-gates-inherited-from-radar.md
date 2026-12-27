@@ -80,8 +80,9 @@ repo did on the same day:
   tool allowlist (no `--dangerously-skip-permissions`), deny rules in
   `.claude/ci-settings.json` and a hook that refuses writes to `.github/`
   and `.claude/`. The reviewer reads the CI result instead of running the
-  PR's checks, holds PRs that touch sensitive paths, and starts when the
-  author reports `Agent status: done`. Details in
+  PR's checks and starts when the author reports `Agent status: done`.
+  Since 2026-12-27 a separate guard run judges PRs that touch sensitive
+  paths before anything can merge; the owner is asked only when it objects. Details in
   `docs/agent-automation.md`.
 - Every action is pinned by commit SHA; Dependabot bumps them after a
   7-day cooldown.
