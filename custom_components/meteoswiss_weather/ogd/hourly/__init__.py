@@ -40,7 +40,13 @@ from .ladder import _fetch_series
 from .layout import _LAYOUT_PROBES, classify_layout
 from .point_major import _fetch_point_major
 from .prefix import _fetch_date_major
-from .reader import AiohttpRangeReader, RangeReader, _CountingReader, _read_row_after
+from .reader import (
+    AiohttpRangeReader,
+    RangeReader,
+    SeriesUnavailable,
+    _CountingReader,
+    _read_row_after,
+)
 from .rows import _ADDRESSING_OVERHEAD_REQUESTS, _filter_point_rows
 from .windows import (
     FORECAST_TZ,
@@ -53,6 +59,7 @@ from .windows import (
 )
 
 __all__ = [
+    "SeriesUnavailable",
     "FORECAST_TZ",
     "_ADDRESSING_OVERHEAD_REQUESTS",
     "_LAYOUT_PROBES",

@@ -87,6 +87,7 @@ async def fetch_series(
     step: timedelta = timedelta(hours=1),
     request_cap: int | None = SERIES_REQUEST_CAP,
     limiter: asyncio.Semaphore | None = None,
+    escalate: bool = True,
 ) -> SeriesResult:
     """Fetch ``point``'s rows of one file, as cheaply as can be proven complete.
 
@@ -105,7 +106,8 @@ async def fetch_series(
     ``request_cap`` requests is skipped for the next one (ADR-0008: 96).
     ``limiter`` is the shared :class:`asyncio.Semaphore` that caps how many
     requests of one refresh are in flight across all its files at once (issue
-    #132); ``None`` leaves this fetch unbounded.
+    #132); ``None`` leaves this fetch unbounded. ``escalate=False`` raises
+    :class:`SeriesUnavailable` instead of reading a prefix or the whole file.
 
     A date-major file whose demand does not fit the request cap (a long horizon,
     or the whole run when it has too many blocks) is served by row addressing in
@@ -117,7 +119,9 @@ async def fetch_series(
 
     def make_reader() -> _CountingReader:
         return _CountingReader(
-            AiohttpRangeReader(session, url, limiter=limiter), request_cap
+            AiohttpRangeReader(session, url, limiter=limiter),
+            request_cap,
+            escalate,
         )
 
     return await _fetch_series_auto(
@@ -346,6 +350,7 @@ async def fetch_series_windows(
     step: timedelta = timedelta(hours=1),
     request_cap: int | None = SERIES_REQUEST_CAP,
     limiter: asyncio.Semaphore | None = None,
+    escalate: bool = True,
 ) -> SeriesResult:
     """Fetch ``point``'s rows of ``[window_start, window_end)`` from one file,
     split into consecutive windows that each fit ``request_cap`` (issue #143).
@@ -360,7 +365,9 @@ async def fetch_series_windows(
 
     def make_reader() -> _CountingReader:
         return _CountingReader(
-            AiohttpRangeReader(session, url, limiter=limiter), request_cap
+            AiohttpRangeReader(session, url, limiter=limiter),
+            request_cap,
+            escalate,
         )
 
     return await _fetch_series_windows(

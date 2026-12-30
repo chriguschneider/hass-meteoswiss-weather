@@ -232,12 +232,27 @@ class _RequestCapExceeded(_NotProven):
         self.window = window
 
 
-class _CountingReader:
-    """A :class:`RangeReader` that counts requests/bytes and enforces a cap."""
+class SeriesUnavailable(Exception):
+    """A file could not be read by addressing and the caller forbade a bulk read.
 
-    def __init__(self, inner: RangeReader, cap: int | None) -> None:
+    Raised instead of escalating to a prefix or the whole file when the reader
+    was built with ``escalate=False`` (ADR-0002 amendment 2026-12-30: the
+    diffuse-radiation file is never fetched whole).
+    """
+
+
+class _CountingReader:
+    """A :class:`RangeReader` that counts requests/bytes and enforces a cap.
+
+    ``escalate=False`` forbids the ladder's prefix and whole-file levels.
+    """
+
+    def __init__(
+        self, inner: RangeReader, cap: int | None, escalate: bool = True
+    ) -> None:
         self._inner = inner
         self.cap = cap
+        self.escalate = escalate
         self.requests = 0
         self.bytes = 0
 

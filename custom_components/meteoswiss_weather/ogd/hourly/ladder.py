@@ -12,7 +12,12 @@ from .hints import FileHint, SeriesResult, _hint_header_bytes, _hint_is_current
 from .layout import classify_layout
 from .point_major import _fetch_point_major
 from .prefix import _fetch_date_major
-from .reader import _CountingReader, _NotProven, _RequestCapExceeded
+from .reader import (
+    SeriesUnavailable,
+    _CountingReader,
+    _NotProven,
+    _RequestCapExceeded,
+)
 from .rows import (
     _ADDRESSING_OVERHEAD_REQUESTS,
     _fetch_rows_date_major,
@@ -223,6 +228,8 @@ async def _fetch_series(
     except _NotProven as reason:
         _LOGGER.debug("series fetch escalates past addressing: %s", reason)
 
+    if not reader.escalate:
+        raise SeriesUnavailable("file cannot be addressed and bulk reads are forbidden")
     # From here on bytes are spent rather than requests.
     reader.cap = None
     replacement = (

@@ -47,6 +47,7 @@ from custom_components.meteoswiss_weather.ogd.const import (
     HOURLY_CLOUD_LOW,
     HOURLY_CLOUD_MID,
     HOURLY_CLOUD_PARAMS,
+    HOURLY_DIFFUSE_RADIATION,
     HOURLY_PRECIP_PROBABILITY,
     HOURLY_RADIATION,
     HOURLY_REQUIRED_PARAMS,
@@ -80,11 +81,22 @@ KONIZ_LAT, KONIZ_LON = 46.9245, 7.4147
 _SUNSHINE_REAL_FIXTURE = "vnut12.lssw.202610190800.sre000h0.csv"
 _SUNSHINE_RUN_FIXTURE = f"vnut12.lssw.{RUN_TS}.sre000h0.csv"
 _SUNSHINE_REDATE_DAYS = 53
+# Same derivation for diffuse radiation (issue #318): the only real file is from
+# run 202612301000 (tests/README.md); 126 days is the gap to 2026-08-27 (local
+# midnight of the real file's first row, 23:00 UTC, lands on 2026-08-26).
+_DIFFUSE_REAL_FIXTURE = "vnut12.lssw.202612301000.ods000h0.csv"
+_DIFFUSE_REDATE_DAYS = 126
+# The real file starts one hour before the fixture day; drop that row.
+_DIFFUSE_NOT_BEFORE = datetime(2026, 8, 27, tzinfo=UTC)
 
 
-def _redated_sunshine_bytes() -> bytes:
-    shift = timedelta(days=_SUNSHINE_REDATE_DAYS)
-    text = (FIXTURES / _SUNSHINE_REAL_FIXTURE).read_text(encoding="iso-8859-1")
+def _redated_sunshine_bytes(
+    real: str = _SUNSHINE_REAL_FIXTURE,
+    days: int = _SUNSHINE_REDATE_DAYS,
+    not_before: datetime | None = None,
+) -> bytes:
+    shift = timedelta(days=days)
+    text = (FIXTURES / real).read_text(encoding="iso-8859-1")
     lines = text.splitlines()
     out = [lines[0]]
     for line in lines[1:]:
@@ -95,6 +107,8 @@ def _redated_sunshine_bytes() -> bytes:
             int(stamp[:4]), int(stamp[4:6]), int(stamp[6:8]),
             int(stamp[8:10]), int(stamp[10:12]), tzinfo=UTC,
         ) - shift
+        if not_before is not None and when < not_before:
+            continue
         out.append(
             f"{point_id};{point_type_id};{when.strftime('%Y%m%d%H%M')};{value}"
         )
@@ -105,6 +119,10 @@ def _fixture_bytes(name: str) -> bytes:
     # The fixture-run sunshine file is derived, not stored (see above).
     if name == _SUNSHINE_RUN_FIXTURE:
         return _redated_sunshine_bytes()
+    if name == f"vnut12.lssw.{RUN_TS}.ods000h0.csv":
+        return _redated_sunshine_bytes(
+            _DIFFUSE_REAL_FIXTURE, _DIFFUSE_REDATE_DAYS, _DIFFUSE_NOT_BEFORE
+        )
     return (FIXTURES / name).read_bytes()
 
 
@@ -716,6 +734,16 @@ def test_parse_hourly_b8_zero_degree_level() -> None:
     assert hourly[0].zero_degree_level == 2500.0
     # All 24 hours have a value.
     assert all(h.zero_degree_level is not None for h in hourly)
+
+
+def test_parse_hourly_diffuse_radiation() -> None:
+    """Issue #318: ods000h0 maps to diffuse_radiation on HourlyForecast."""
+    text = _fixture_text(f"vnut12.lssw.{RUN_TS}.{HOURLY_DIFFUSE_RADIATION}.csv")
+    hourly = parse_hourly({HOURLY_DIFFUSE_RADIATION: text}, _koeniz_point())
+    assert len(hourly) == 24
+    assert hourly[0].diffuse_radiation == 0.0
+    assert hourly[10].diffuse_radiation == 49.0
+    assert hourly[10].radiation is None
 
 
 def test_parse_hourly_b10_radiation() -> None:
