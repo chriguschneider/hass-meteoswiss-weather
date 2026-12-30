@@ -9,17 +9,31 @@ using the matching section below as release notes.
 
 ## [Unreleased]
 
-### Added
+## [v1.2.0] — 2026-12-30
 
-- The hourly forecast now carries `diffuse_radiation` (W/m²) next to `radiation`, so a solar integration can work out the sun on a tilted roof or a facade. Both are means of the hour before `datetime`. It comes with the hourly option, costs about 5 KB per refresh, and is left out for a point where MeteoSwiss has no value.
+![Three days of hourly solar radiation forecast for Mürren: the new diffuse part in blue under the total in yellow; on the partly sunny first day the total rises far above it, on the cloudy third day almost everything is diffuse.](https://raw.githubusercontent.com/chriguschneider/hass-meteoswiss-weather/master/docs/images/diffuse-radiation.png)
 
-### Changed
+**The hourly forecast now tells diffuse light from direct sun.** A roof facing the sun lives off direct sun, a north roof or a facade mostly off diffuse light. With both values, a solar automation can estimate each surface on its own. And some mountain points no longer download hundreds of megabytes.
 
-- **New icon.** The integration has its own icon, a rain cloud in front of the sun, instead of the MeteoSwiss app icon. It shows under *Settings → Devices & services* after a restart; if the old icon stays, clear the browser cache.
+**What you need to do:** nothing if the hourly forecast is on; the new value appears within about 3 hours after the restart. If it is off, switch on *Hourly forecast* under *Configure*.
 
-### Fixed
+### Details
 
-- Some mountain stations (for example Schilthorn, Wistätthore, Lohnerhütte SAC) made the integration download whole forecast files of several hundred MB instead of a few KB. Their rows are now found whether MeteoSwiss sorts the station ids as text or as numbers, and stations that share an id with another station type no longer get the wrong rows.
+#### Added
+
+- The hourly forecast carries `diffuse_radiation` (W/m²) next to `radiation`. Both are means of the hour before `datetime`. It comes with the hourly option, costs about 5 KB per refresh, and is left out for a point where MeteoSwiss has no value.
+
+#### Changed
+
+- **New icon.** The integration has its own icon, a rain cloud in front of the sun, instead of the MeteoSwiss app icon. With Home Assistant 2026.3 or newer it shows under *Settings → Devices & services* after the restart; if the old icon stays, clear the browser cache.
+
+#### Fixed
+
+- Some mountain points (for example Schilthorn, Wistätthore, Lohnerhütte SAC) downloaded whole forecast files, about 400 MB per place, instead of only their own rows. The values were right, only the traffic was wrong. A first full fetch now takes about 1.6 MB, as for any other place.
+
+#### Under the hood
+
+- The automated review of code changes got stricter, and CI uses newer versions of its GitHub Actions.
 
 ## [v1.1.1] — 2026-12-20
 
@@ -829,7 +843,8 @@ integration produces a weather entity (see the tracking issue in the README).
   tag-triggered release gate with a zip asset, and the opt-in Claude agent
   workflows (label, mention, autopilot, reviewer)
 
-[Unreleased]: https://github.com/chriguschneider/hass-meteoswiss-weather/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/chriguschneider/hass-meteoswiss-weather/compare/v1.2.0...HEAD
+[v1.2.0]: https://github.com/chriguschneider/hass-meteoswiss-weather/compare/v1.1.1...v1.2.0
 [v1.1.1]: https://github.com/chriguschneider/hass-meteoswiss-weather/compare/v1.1.0...v1.1.1
 [v1.1.0]: https://github.com/chriguschneider/hass-meteoswiss-weather/compare/v1.0.0...v1.1.0
 [v1.0.0]: https://github.com/chriguschneider/hass-meteoswiss-weather/compare/v0.10.1...v1.0.0

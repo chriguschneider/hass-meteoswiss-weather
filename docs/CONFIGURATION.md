@@ -98,7 +98,8 @@ One `weather` entity per config entry.
   | `precipitation` | Hourly precipitation sum | mm |
   | `precipitation_probability` | Probability of precipitation in the 3-hour window ending at that hour | % |
   | `wind_speed` / `wind_gust_speed` / `wind_bearing` | Hourly mean wind, gust and direction | km/h, km/h, ° |
-  | `radiation` | Global (incoming short-wave) solar radiation | W/m² |
+  | `radiation` | Global (incoming short-wave) solar radiation, mean of the hour before `datetime` | W/m² |
+  | `diffuse_radiation` | Diffuse part of the solar radiation, mean of the hour before `datetime`; left out when MeteoSwiss has no value for the point | W/m² |
   | `zero_degree_level` | Altitude of the 0 °C isotherm (snow-line material) | m |
   | `sunshine_duration` | Minutes of sunshine in this hour (0–60), from the daily point block | min |
   | `cloud_coverage` | Total cloud cover, maximum of the three layers — **only with the cloud-layers option** | % |
@@ -115,8 +116,8 @@ One `weather` entity per config entry.
     entity_id: weather.MY_ENTITY
   response_variable: hourly
   ```
-  Each entry in `hourly['weather.MY_ENTITY']['forecast']` carries `radiation` (W/m²)
-  and `zero_degree_level` (m) alongside the standard fields.
+  Each entry in `hourly['weather.MY_ENTITY']['forecast']` carries `radiation` and
+  `diffuse_radiation` (W/m²) and `zero_degree_level` (m) alongside the standard fields.
 
 ### Station Sensors
 
@@ -178,7 +179,7 @@ resets the pollen settings or vice versa.
 
 **Default:** Off
 
-**Gives you:** an hourly forecast on the weather entity — condition, temperature, precipitation and its probability, wind, gusts, direction, global radiation (`radiation`), sunshine duration (`sunshine_duration`) and the zero-degree level (`zero_degree_level`) — and the entity's current condition follows the hourly symbol. **Not needed for** the daily forecast, the zero-degree level sensor and the "today" sensors; those work without it.
+**Gives you:** an hourly forecast on the weather entity — condition, temperature, precipitation and its probability, wind, gusts, direction, global and diffuse radiation (`radiation`, `diffuse_radiation`), sunshine duration (`sunshine_duration`) and the zero-degree level (`zero_degree_level`) — and the entity's current condition follows the hourly symbol. **Not needed for** the daily forecast, the zero-degree level sensor and the "today" sensors; those work without it.
 
 **How it works:** with the option on, the hourly data is fetched on the integration's own forecast refresh, whether or not a card is open, so it is always ready (an idle instance pays for it too — ADR-0008). Every hour the integration checks for a new run and reads a few rows as a canary; only when those differ from what it holds does it refresh. MeteoSwiss adjusts the coming hours about hourly, so in practice the hourly data refreshes about once an hour while the daily files are re-read far less often.
 
@@ -286,7 +287,7 @@ for the full grouped list and the one-step path to enable them.
 | Setup / Reconfigure | **Weather station** | Station sensors (enabled by default): `temperature`, `humidity`, `pressure_qff`, `wind_speed`, `wind_bearing`, `gust_speed`, `precipitation`. Disabled by default: `dew_point`, `pressure_qfe`, `pressure_qnh`, `sunshine_duration`, `global_radiation`, `diffuse_radiation`, `longwave_radiation`, `snow_depth`, `wind_chill`, `air_temp_5cm`, `soil_temp_5cm`, `soil_temp_10cm`, `soil_temp_20cm`, `measurement_time`. Weather entity current conditions (`temperature`, `humidity`, `pressure`, `wind_speed`, `wind_bearing`, `wind_gust_speed`, `condition`). | ~17.6 KB / 10 min (conditional 304) | Daily forecast, zero-degree level, forecast sensors, pollen |
 | Setup / Reconfigure | **Precipitation station** (optional) | `precipitation` sourced from the rain-only network instead of the main station | ~1.2 KB / 10 min (conditional 304) | Everything else |
 | Setup (own entry) | **Snow station** (SLF IMIS) | Its own entry and device (name = station label, model = `"IMIS snow station, <elevation> m"`) with every IMIS value as a sensor (all enabled): `elevation` (static), `snow_height`, `new_snow_24h`, `snow_height_modelled`, `temperature`, `humidity`, `wind_speed`, `gust_speed`, `wind_bearing`, `wind_bearing_sd`, `snow_surface_temperature`, `snow_temperature_0cm`/`25cm`/`50cm`/`100cm`, `reflected_radiation`. No MeteoSwiss request, no weather entity. | ~16 KB / 30 min + ~10 KB / day (conditional 304) | A separate entry — does not affect any point entry |
-| Options → Hourly | **Hourly forecast toggle** (`hourly_forecast`) | Hourly forecast entries: `condition`, `temperature`, `precipitation`, `precipitation_probability`, `wind_speed`, `wind_gust_speed`, `wind_bearing`, `radiation`, `zero_degree_level`. Weather entity current `condition` follows the hourly symbol. | ~0.3 MB / refresh (~1×/h) | Daily forecast, station sensors, `zero_degree_level` sensor, forecast sensors |
+| Options → Hourly | **Hourly forecast toggle** (`hourly_forecast`) | Hourly forecast entries: `condition`, `temperature`, `precipitation`, `precipitation_probability`, `wind_speed`, `wind_gust_speed`, `wind_bearing`, `radiation`, `diffuse_radiation`, `zero_degree_level`. Weather entity current `condition` follows the hourly symbol. | ~0.3 MB / refresh (~1×/h) | Daily forecast, station sensors, `zero_degree_level` sensor, forecast sensors |
 | Options → Hourly | **Horizon** (`hourly_horizon_days`) | Depth of the hourly window (default: rest of today + 2 full days) | Grows slowly with horizon (about 3.5 KB per extra hour and file, four times a day) | All other sensors and options |
 | Options → Hourly | **Cloud layers** (`hourly_cloud_layers`) | `cloud_coverage`, `cloud_coverage_high`, `cloud_coverage_mid`, `cloud_coverage_low` on every hourly entry | +~0.05 MB / refresh | All other hourly fields |
 | Options → Hourly | **Temperature percentiles** (`hourly_temp_percentiles`) | `temperature_p10`, `temperature_p90` on every hourly entry | +~0.5 MB / refresh | All other hourly fields |
