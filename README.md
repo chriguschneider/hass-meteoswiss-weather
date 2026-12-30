@@ -54,7 +54,7 @@ what you get:
 | | What you get |
 |---|---|
 | **Forecast** | 9 days with the official MeteoSwiss symbols, highs and lows, rain, chance of rain, wind and gusts |
-| **Hour by hour** *(option)* | temperature, rain, chance of rain, wind, gusts, direction, solar radiation for your PV forecast, zero-degree level |
+| **Hour by hour** *(option)* | temperature, rain, chance of rain, wind, gusts, direction, global and diffuse solar radiation for your PV forecast, zero-degree level |
 | **Clouds and uncertainty** *(options)* | total cloud cover plus the high, mid and low layers; the 10–90 % band of the temperature forecast |
 | **Right now** | up to 21 sensors from the nearest SwissMetNet station, every 10 minutes: temperature, humidity, three pressures, wind, gusts, rain, sunshine, three kinds of radiation, snow depth, wind chill, ground and soil temperatures |
 | **Better rain readings** | optionally from the nearest station of the denser precipitation network |
@@ -277,7 +277,7 @@ Derived from the local forecast for the configured point.
 | Low temperature today | Today's forecast minimum | °C | on |
 | Precipitation today | Today's forecast precipitation sum | mm | on |
 | Sunshine duration today | Today's forecast sunshine total | h | on |
-| Zero-degree level | Forecast altitude of the 0 °C isotherm for the current hour — snow-line material; advances every hour. Works without the hourly forecast option. Attribute `elevation` (m, height of the forecast point, since v0.10.0) | m | off |
+| Zero-degree level | Forecast altitude of the 0 °C isotherm for the current hour — snow-line material; advances every hour. Works without the hourly forecast option. Attribute `elevation` (m, height of the forecast point) | m | off |
 | Zero-degree level, lowest in 48 h | Lowest forecast altitude of the 0 °C isotherm within the next 48 h, with `elevation` (m), `at`, `change`, `max`, `max_at`, `covered_hours` and the hourly curve as `forecast` (not recorded). Without the hourly forecast option the window is only partly covered for most of the day (`covered_hours`); with a horizon of 3 days or more (or the full run) it is always complete | m | off |
 
 Both zero-degree sensors are **disabled by default**: open the device page, click
@@ -376,9 +376,6 @@ download, details in [CONFIGURATION.md](docs/CONFIGURATION.md#services).
 
 - **Switzerland only.** The data covers Swiss postal codes, mountain points and
   stations.
-- **No weather warnings.** They are not part of the open data. Home Assistant's
-  own [MeteoAlarm](https://www.home-assistant.io/integrations/meteoalarm/)
-  integration has them.
 - **It never shows "unknown" to save traffic.** If a cheap read cannot prove it
   got every hour, the integration reads more, up to the whole file, and raises a
   repair notice so you see it. MeteoSwiss has rearranged its files twice without
@@ -421,8 +418,8 @@ this integration ──(hourly forecast, option on)──▶ hass-meteoswiss-rad
 
 - [**MeteoSwiss Radar**](https://github.com/chriguschneider/hass-meteoswiss-radar)
   ([forum thread](https://community.home-assistant.io/t/1022501)): the app's
-  animated rain radar as a dashboard card. Same author, same icon
-  family, deliberately a separate install
+  animated rain radar as a dashboard card. Same author, deliberately
+  a separate install
   ([ADR-0003](docs/adr/0003-sibling-of-the-radar-integration.md)).
 - [**Weather Station Card**](https://github.com/chriguschneider/weather-station-card)
   ([forum thread](https://community.home-assistant.io/t/1011385)): one chart
