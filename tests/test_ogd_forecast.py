@@ -1463,6 +1463,45 @@ async def test_bulk_backend_fetch_daily_wind_fetch_error_degrades_to_none(
 
 
 @freeze_time(datetime(2026, 8, 27, 0, 0, tzinfo=UTC))
+@pytest.mark.parametrize("trouble", ["none", "unreachable", "no_row", "unpublished"])
+async def test_optional_diffuse_file_never_costs_the_hourly_forecast(
+    session, trouble: str
+) -> None:
+    """ods000h0 is optional: whatever is wrong with it, only its field is missing.
+
+    ADR-0002 amendment 2026-12-30. A run without the file still counts as
+    complete, so no other run is looked for.
+    """
+    items = _fixture_bytes("ogd-local-forecasting_items.json")
+    if trouble == "unpublished":
+        items = items.replace(b"ods000h0", b"xxx000h0")
+    diffuse = _fixture_bytes(_DIFFUSE_RUN_FIXTURE)
+    if trouble == "no_row":
+        diffuse = b"point_id;point_type_id;Date;ods000h0\n1;1;202608270000;0\n"
+    with aioresponses() as mock:
+        mock.get(ITEMS_URL, status=200, body=items)
+        for param in HOURLY_REQUIRED_PARAMS:
+            mock.get(_hourly_asset_url(param), status=200,
+                     body=_fixture_bytes(f"vnut12.lssw.{RUN_TS}.{param}.csv"),
+                     repeat=True)
+        if trouble == "unreachable":
+            mock.get(_hourly_asset_url(HOURLY_DIFFUSE), status=503, repeat=True)
+        elif trouble != "unpublished":
+            mock.get(_hourly_asset_url(HOURLY_DIFFUSE), status=200, body=diffuse,
+                     repeat=True)
+        backend = BulkCsvBackend(session)
+        hourly = await backend.fetch_hourly(
+            _koeniz_point(), params=(*HOURLY_REQUIRED_PARAMS, HOURLY_DIFFUSE)
+        )
+
+    assert len(hourly) == 24
+    assert all(h.temperature is not None for h in hourly)
+    assert all(h.radiation is not None for h in hourly)
+    noon = next(h for h in hourly if h.time.hour == 12)
+    assert noon.diffuse_radiation == (102.0 if trouble == "none" else None)
+
+
+@freeze_time(datetime(2026, 8, 27, 0, 0, tzinfo=UTC))
 async def test_bulk_backend_fetch_hourly_reuses_daily_wind_cache(session) -> None:
     """When fetch_daily() has cached the point-major blocks for the same run,
     fetch_hourly() does not download the wind or zero-degree files a second

@@ -319,8 +319,10 @@ only allows an estimate.
 - Fetched only with the hourly opt-in, in the point-major group next to
   `gre000h0`, with the same canary, cache and per-run block. No option of its
   own: one more block costs ~5 KB per refresh.
-- Never fetched whole. A file that is missing, unreadable or not point-major
-  leaves `diffuse_radiation` out of the entries and changes nothing else.
+- **Optional** (`HOURLY_OPTIONAL_PARAMS`): it does not decide whether a run is
+  complete, and a file that is missing, unreachable or without a row for the
+  point leaves `diffuse_radiation` out of the entries and changes nothing else.
+  It climbs the escalation ladder of ADR-0008 like every other block.
 - New attribute of the hourly forecast entries: `diffuse_radiation` (W/m²), left
   out when unknown.
 

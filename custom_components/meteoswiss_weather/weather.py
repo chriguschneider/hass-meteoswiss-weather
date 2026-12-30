@@ -361,7 +361,8 @@ class MeteoSwissWeather(CoordinatorEntity[StationCoordinator], WeatherEntity):
         if hour.radiation is not None:
             forecast["radiation"] = hour.radiation
         # Diffuse part of the same hourly mean (issue #318), so a consumer can
-        # work out the sun on a tilted surface. Left out when unknown.
+        # work out the sun on a tilted surface. Left out when unknown: the file is
+        # optional (HOURLY_OPTIONAL_PARAMS).
         if hour.diffuse_radiation is not None:
             forecast["diffuse_radiation"] = hour.diffuse_radiation
         if hour.zero_degree_level is not None:

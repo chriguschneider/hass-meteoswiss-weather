@@ -26,6 +26,7 @@ from custom_components.meteoswiss_weather.ogd.const import (
     DAILY_REQUIRED_PARAMS,
     HOURLY_CLOUD_PARAMS,
     HOURLY_DIFFUSE,
+    HOURLY_OPTIONAL_PARAMS,
     HOURLY_REQUIRED_PARAMS,
     HOURLY_SUNSHINE,
     HOURLY_TEMP_PERCENTILE_PARAMS,
@@ -240,6 +241,7 @@ def _register_mock_ogd(
     # options on finds their files, while a plain hourly test never fetches them.
     hourly_params = (
         *HOURLY_REQUIRED_PARAMS,
+        *HOURLY_OPTIONAL_PARAMS,
         *HOURLY_CLOUD_PARAMS,
         *HOURLY_TEMP_PERCENTILE_PARAMS,
     )

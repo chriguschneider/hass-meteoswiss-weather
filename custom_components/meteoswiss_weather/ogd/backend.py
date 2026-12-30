@@ -27,6 +27,7 @@ from .const import (
     DAILY_ZERO_DEGREE_WINDOW_HOURS,
     FORECAST_ENCODING,
     HOURLY_HORIZON_FULL_RUN,
+    HOURLY_OPTIONAL_PARAMS,
     HOURLY_PRECIP_PROBABILITY,
     HOURLY_REQUIRED_PARAMS,
     HOURLY_SUNSHINE,
@@ -877,7 +878,16 @@ class BulkCsvBackend:
         # zero-degree blocks) is reused here without a second download, and a file
         # fetched here is likewise reused by a later daily refresh of the same run
         # (issue #123).
-        run = await self._resolve_run(run, params)
+        #
+        # An optional file neither decides which run is complete nor fails the
+        # refresh (ADR-0002 amendment 2026-12-30): without it only its own field
+        # is missing.
+        run = await self._resolve_run(
+            run, tuple(p for p in params if p not in HOURLY_OPTIONAL_PARAMS)
+        )
+        params = tuple(
+            p for p in params if p not in HOURLY_OPTIONAL_PARAMS or p in run.assets
+        )
         self._reset_series_cache(run)
         now = datetime.now(UTC)
         horizon_end = horizon_end_utc(horizon_days, now)
@@ -893,9 +903,10 @@ class BulkCsvBackend:
             window_start = horizon_start if horizon_end is not None else None
             chunked = False
 
-        results = await asyncio.gather(
-            *(
-                self._fetch_one(
+        async def fetch(param: str) -> str | None:
+            optional = param in HOURLY_OPTIONAL_PARAMS
+            try:
+                return await self._fetch_one(
                     point,
                     run,
                     param,
@@ -903,12 +914,21 @@ class BulkCsvBackend:
                     window_end=horizon_end,
                     step=timedelta(hours=1),
                     label="hourly",
-                    degrade_absent=False,
+                    degrade_absent=optional,
                     chunked=chunked,
                 )
-                for param in params
-            )
-        )
+            except OgdConnectionError as err:
+                if not optional:
+                    raise
+                _LOGGER.warning(
+                    "hourly %s skipped for run %s: %s",
+                    param,
+                    run.timestamp.isoformat(),
+                    err,
+                )
+                return None
+
+        results = await asyncio.gather(*(fetch(param) for param in params))
         text_by_param: dict[str, str] = {
             param: text
             for param, text in zip(params, results, strict=True)

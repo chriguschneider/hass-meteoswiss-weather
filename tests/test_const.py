@@ -24,6 +24,7 @@ from custom_components.meteoswiss_weather.ogd.const import (
     DAILY_WIND_PARAMS,
     HOURLY_CLOUD_PARAMS,
     HOURLY_DATE_MAJOR_PARAMS,
+    HOURLY_OPTIONAL_PARAMS,
     HOURLY_POINT_MAJOR_PARAMS,
     HOURLY_PRECIP_PROBABILITY,
     HOURLY_REQUIRED_PARAMS,
@@ -75,17 +76,19 @@ def test_hourly_tier_staleness_fallbacks() -> None:
     assert HOURLY_CANARY_HOURS >= 1
 
 
-def test_hourly_param_groups_partition_the_required_set() -> None:
-    """The date-major and point-major groups partition HOURLY_REQUIRED_PARAMS.
+def test_hourly_param_groups_partition_the_hourly_set() -> None:
+    """The two groups partition the required and the optional parameters.
 
     The tiered fetch (issue #68) schedules the two groups separately, so between
-    them they must cover every required parameter exactly once — otherwise a
+    them they must cover every hourly parameter exactly once — otherwise a
     parameter would be fetched twice or not at all.
     """
     assert not set(HOURLY_DATE_MAJOR_PARAMS) & set(HOURLY_POINT_MAJOR_PARAMS)
-    assert set(HOURLY_DATE_MAJOR_PARAMS) | set(HOURLY_POINT_MAJOR_PARAMS) == set(
-        HOURLY_REQUIRED_PARAMS
-    )
+    assert set(HOURLY_DATE_MAJOR_PARAMS) | set(HOURLY_POINT_MAJOR_PARAMS) == {
+        *HOURLY_REQUIRED_PARAMS,
+        *HOURLY_OPTIONAL_PARAMS,
+    }
+    assert not set(HOURLY_REQUIRED_PARAMS) & set(HOURLY_OPTIONAL_PARAMS)
 
 
 def test_fetch_set_registry_fetches_nothing_extra_by_default() -> None:

@@ -134,10 +134,13 @@ HOURLY_REQUIRED_PARAMS: tuple[str, ...] = (
     HOURLY_PRECIP_PROBABILITY,
     HOURLY_ZERO_DEGREE,
     HOURLY_RADIATION,
-    HOURLY_DIFFUSE,
 )
+# Fetched with the hourly set when upstream has them. A run is complete without
+# them, and a missing or unreachable file only leaves its own field out
+# (ADR-0002 amendment 2026-12-30).
+HOURLY_OPTIONAL_PARAMS: tuple[str, ...] = (HOURLY_DIFFUSE,)
 
-# The tiered refresh (ADR-0002 revision 2) fetches the required set in two
+# The tiered refresh (ADR-0002 revision 2) fetches the hourly set in two
 # groups scheduled independently:
 #   - the **date-major** file(s) are split into the near/far horizon tiers, so
 #     a short window carries the near term cheaply and the far range extends
@@ -148,7 +151,8 @@ HOURLY_REQUIRED_PARAMS: tuple[str, ...] = (
 # detected one, and a changed layout is caught by the canary.
 # ``zprfr0hs`` (zero-degree) is listed in the point-major group only as a
 # default; the ladder row-addresses it as a date-major file.
-# tests/test_const.py asserts the two groups partition HOURLY_REQUIRED_PARAMS.
+# tests/test_const.py asserts the two groups partition the required and the
+# optional set.
 HOURLY_DATE_MAJOR_PARAMS: tuple[str, ...] = (HOURLY_TEMPERATURE,)
 HOURLY_POINT_MAJOR_PARAMS: tuple[str, ...] = (
     HOURLY_PRECIPITATION,
