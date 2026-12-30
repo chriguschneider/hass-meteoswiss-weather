@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import random
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -47,6 +48,7 @@ from custom_components.meteoswiss_weather.ogd.const import (
     HOURLY_CLOUD_LOW,
     HOURLY_CLOUD_MID,
     HOURLY_CLOUD_PARAMS,
+    HOURLY_DIFFUSE,
     HOURLY_PRECIP_PROBABILITY,
     HOURLY_RADIATION,
     HOURLY_REQUIRED_PARAMS,
@@ -82,15 +84,38 @@ _SUNSHINE_RUN_FIXTURE = f"vnut12.lssw.{RUN_TS}.sre000h0.csv"
 _SUNSHINE_REDATE_DAYS = 53
 
 
+# Diffuse radiation (issue #318) follows the same pattern: the real file is run
+# 202612301000; its 2026-12-31 rows, re-dated 126 days back, fill the fixture day.
+# The same rule as tests/conftest.py, which replays it for the integration tests.
+_DIFFUSE_REAL_FIXTURE = "vnut12.lssw.202612301000.ods000h0.csv"
+_DIFFUSE_RUN_FIXTURE = f"vnut12.lssw.{RUN_TS}.ods000h0.csv"
+_DIFFUSE_REDATE_DAYS = 126
+_DIFFUSE_KEEP_PREFIX = "20261231"
+
+
 def _redated_sunshine_bytes() -> bytes:
-    shift = timedelta(days=_SUNSHINE_REDATE_DAYS)
-    text = (FIXTURES / _SUNSHINE_REAL_FIXTURE).read_text(encoding="iso-8859-1")
+    return _redated_bytes(_SUNSHINE_REAL_FIXTURE, _SUNSHINE_REDATE_DAYS)
+
+
+def _redated_diffuse_bytes() -> bytes:
+    return _redated_bytes(
+        _DIFFUSE_REAL_FIXTURE, _DIFFUSE_REDATE_DAYS, keep_prefix=_DIFFUSE_KEEP_PREFIX
+    )
+
+
+def _redated_bytes(
+    real_fixture: str, redate_days: int, keep_prefix: str = ""
+) -> bytes:
+    shift = timedelta(days=redate_days)
+    text = (FIXTURES / real_fixture).read_text(encoding="iso-8859-1")
     lines = text.splitlines()
     out = [lines[0]]
     for line in lines[1:]:
         if not line:
             continue
         point_id, point_type_id, stamp, value = line.split(";")
+        if not stamp.startswith(keep_prefix):
+            continue
         when = datetime(
             int(stamp[:4]), int(stamp[4:6]), int(stamp[6:8]),
             int(stamp[8:10]), int(stamp[10:12]), tzinfo=UTC,
@@ -105,6 +130,8 @@ def _fixture_bytes(name: str) -> bytes:
     # The fixture-run sunshine file is derived, not stored (see above).
     if name == _SUNSHINE_RUN_FIXTURE:
         return _redated_sunshine_bytes()
+    if name == _DIFFUSE_RUN_FIXTURE:
+        return _redated_diffuse_bytes()
     return (FIXTURES / name).read_bytes()
 
 
@@ -731,6 +758,34 @@ def test_parse_hourly_b10_radiation() -> None:
     # Hour 10 (UTC): positive radiation (peak of the day in the fixture)
     h10 = next(h for h in hourly if h.time.hour == 10)
     assert h10.radiation is not None and h10.radiation > 0
+
+
+def test_parse_hourly_diffuse_radiation() -> None:
+    """ods000h0 maps to diffuse_radiation on HourlyForecast (issue #318).
+
+    The fixture is the real 202612301000 file for Köniz, re-dated onto the
+    fixture day (see _redated_diffuse_bytes): hour 12 carries the real 12:00
+    value of 2026-12-31, 102 W/m².
+    """
+    text = _fixture_text(f"vnut12.lssw.{RUN_TS}.{HOURLY_DIFFUSE}.csv")
+    hourly = parse_hourly({HOURLY_DIFFUSE: text}, _koeniz_point())
+    assert len(hourly) == 24
+    assert hourly[0].diffuse_radiation == 0.0
+    noon = next(h for h in hourly if h.time.hour == 12)
+    assert noon.diffuse_radiation == 102.0
+    assert all(h.radiation is None for h in hourly)
+
+
+def test_parse_hourly_without_diffuse_leaves_it_out() -> None:
+    """A missing ods000h0 file leaves diffuse_radiation None, nothing else moves."""
+    texts = _hourly_texts()
+    point = _koeniz_point()
+    full = parse_hourly(texts, point)
+    partial = parse_hourly(
+        {p: t for p, t in texts.items() if p != HOURLY_DIFFUSE}, point
+    )
+    assert all(h.diffuse_radiation is None for h in partial)
+    assert partial == [replace(h, diffuse_radiation=None) for h in full]
 
 
 def test_parse_hourly_b7_b8_b10_merged_with_full_set() -> None:

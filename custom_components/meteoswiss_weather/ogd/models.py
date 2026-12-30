@@ -270,6 +270,9 @@ class HourlyForecast:
     # band. Off unless the percentile option is on — two extra date-major files.
     temperature_p10: float | None = None
     temperature_p90: float | None = None
+    # Diffuse radiation (W/m²), the hourly mean ending at ``time``. Part of the
+    # hourly opt-in (ADR-0002 amendment 2026-12-30), no option of its own.
+    diffuse_radiation: float | None = None
 
 
 @dataclass(frozen=True, slots=True)

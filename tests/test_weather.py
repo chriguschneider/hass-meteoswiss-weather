@@ -430,6 +430,11 @@ async def test_hourly_radiation_and_zero_degree_level(
     assert first["radiation"] == 0.0
     assert "zero_degree_level" in first, "zero_degree_level key missing"
     assert first["zero_degree_level"] == 2500.0
+    # Issue #318: diffuse radiation rides the same hourly opt-in. The derived
+    # fixture carries 102 W/m² at 12:00 UTC (real 2026-12-31 12:00 value).
+    hours = response[_ENTITY_ID]["forecast"]
+    noon = next(f for f in hours if "T12:00" in f["datetime"])
+    assert noon["diffuse_radiation"] == 102.0
 
 
 def test_hourly_radiation_and_zero_degree_level_absent_when_none() -> None:
@@ -452,11 +457,28 @@ def test_hourly_radiation_and_zero_degree_level_absent_when_none() -> None:
         gust_kmh=8.0,
         wind_bearing=180.0,
         radiation=None,
+        diffuse_radiation=None,
         zero_degree_level=None,
     )
     result = MeteoSwissWeather._as_hourly_forecast(hour)
     assert "radiation" not in result
+    assert "diffuse_radiation" not in result
     assert "zero_degree_level" not in result
+
+
+def test_hourly_diffuse_radiation_is_passed_through() -> None:
+    """Issue #318: a known diffuse value appears as diffuse_radiation (W/m²)."""
+    from custom_components.meteoswiss_weather.ogd import HourlyForecast
+    from custom_components.meteoswiss_weather.weather import MeteoSwissWeather
+
+    hour = HourlyForecast(
+        time=datetime(2026, 8, 27, 12, 0, tzinfo=UTC),
+        radiation=600.0,
+        diffuse_radiation=102.0,
+    )
+    result = MeteoSwissWeather._as_hourly_forecast(hour)
+    assert result["diffuse_radiation"] == 102.0
+    assert result["radiation"] == 600.0
 
 
 async def test_hourly_gated_attributes_absent_without_options(

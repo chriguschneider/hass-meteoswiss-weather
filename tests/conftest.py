@@ -25,6 +25,7 @@ from custom_components.meteoswiss_weather.ogd.const import (
     DAILY_BLOCK_PARAMS,
     DAILY_REQUIRED_PARAMS,
     HOURLY_CLOUD_PARAMS,
+    HOURLY_DIFFUSE,
     HOURLY_REQUIRED_PARAMS,
     HOURLY_SUNSHINE,
     HOURLY_TEMP_PERCENTILE_PARAMS,
@@ -69,23 +70,47 @@ _SUNSHINE_REAL_FIXTURE = "vnut12.lssw.202610190800.sre000h0.csv"
 _SUNSHINE_REDATE_DAYS = 53
 
 
-def _redated_sunshine_bytes() -> bytes:
-    """The real sunshine fixture re-dated into the fixture run's week.
+# The real diffuse-radiation fixture is from run 202612301000 (issue #318). Its
+# rows of 2026-12-31 (24 hours) are re-dated 126 days back onto the fixture day
+# 2026-08-27, so the hours line up with the other hourly fixtures. Only that day
+# is kept: the file's first row (2026-12-30 23:00) would fall a day early.
+_DIFFUSE_REAL_FIXTURE = "vnut12.lssw.202612301000.ods000h0.csv"
+_DIFFUSE_REDATE_DAYS = 126
+_DIFFUSE_KEEP_PREFIX = "20261231"
 
-    Every ``Date`` cell (``YYYYMMDDHHMM`` UTC) is shifted back
-    :data:`_SUNSHINE_REDATE_DAYS` whole days; nothing else changes, so the
-    point-major row order and the integer sunshine values are the real ones.
+
+def _redated_sunshine_bytes() -> bytes:
+    return _redated_bytes(_SUNSHINE_REAL_FIXTURE, _SUNSHINE_REDATE_DAYS)
+
+
+def _redated_diffuse_bytes() -> bytes:
+    return _redated_bytes(
+        _DIFFUSE_REAL_FIXTURE, _DIFFUSE_REDATE_DAYS, keep_prefix=_DIFFUSE_KEEP_PREFIX
+    )
+
+
+def _redated_bytes(
+    real_fixture: str, redate_days: int, keep_prefix: str = ""
+) -> bytes:
+    """A real point-major fixture re-dated into the fixture run's week.
+
+    Every ``Date`` cell (``YYYYMMDDHHMM`` UTC) is shifted back ``redate_days``
+    whole days; nothing else changes, so the point-major row order and the
+    values are the real ones. Rows whose original stamp does not start with
+    ``keep_prefix`` are dropped.
     """
     from datetime import timedelta
 
-    shift = timedelta(days=_SUNSHINE_REDATE_DAYS)
-    text = (FIXTURES / _SUNSHINE_REAL_FIXTURE).read_text(encoding="iso-8859-1")
+    shift = timedelta(days=redate_days)
+    text = (FIXTURES / real_fixture).read_text(encoding="iso-8859-1")
     lines = text.splitlines()
     out = [lines[0]]  # header
     for line in lines[1:]:
         if not line:
             continue
         point_id, point_type_id, stamp, value = line.split(";")
+        if not stamp.startswith(keep_prefix):
+            continue
         when = datetime(
             int(stamp[:4]),
             int(stamp[4:6]),
@@ -221,7 +246,11 @@ def _register_mock_ogd(
     for param in hourly_params:
         aioclient_mock.get(
             f"{_ASSET_BASE}/vnut12.lssw.{_RUN_TS}.{param}.csv",
-            content=_fixture_bytes(f"vnut12.lssw.{_RUN_TS}.{param}.csv"),
+            content=(
+                _redated_diffuse_bytes()
+                if param == HOURLY_DIFFUSE
+                else _fixture_bytes(f"vnut12.lssw.{_RUN_TS}.{param}.csv")
+            ),
         )
 
     # Precipitation-station mocks (opt-in, ADR-0006): only registered when a

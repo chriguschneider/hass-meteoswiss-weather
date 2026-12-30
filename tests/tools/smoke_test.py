@@ -93,6 +93,8 @@ HOURLY_EXPECTED_LAYOUT = {
     "fu3010h0": {"point"},
     "fu3010h1": {"point"},
     "dkl010h0": {"point"},
+    # Diffuse radiation (issue #318): point-major like gre000h0 (docs/ogd.md).
+    "ods000h0": {"point"},
     "nprohihs": {"date", "point"},
     "npromths": {"date", "point"},
     "nprolohs": {"date", "point"},

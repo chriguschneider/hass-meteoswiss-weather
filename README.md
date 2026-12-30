@@ -222,6 +222,7 @@ always there when a card opens. Per hour:
 | `precipitation_probability` | Probability of precipitation in the 3-hour window ending at that hour | % |
 | `wind_speed` / `wind_gust_speed` / `wind_bearing` | Hourly mean wind, gust and direction | km/h, km/h, ° |
 | `radiation` | Global (incoming short-wave) solar radiation | W/m² |
+| `diffuse_radiation` | Diffuse part of the solar radiation. `radiation` and `diffuse_radiation` are the means of the hour **before** `datetime`; with both, a tilted roof or facade can be worked out | W/m² |
 | `zero_degree_level` | Altitude of the 0 °C isotherm (snow-line material) | m |
 | `sunshine_duration` | Minutes of sunshine in that hour (0–60) | min |
 | `cloud_coverage` | Total cloud cover, the maximum of the three layers — **only with the cloud-layers option** | % |

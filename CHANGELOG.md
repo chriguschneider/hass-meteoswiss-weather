@@ -9,6 +9,10 @@ using the matching section below as release notes.
 
 ## [Unreleased]
 
+### Added
+
+- The hourly forecast now carries the diffuse solar radiation as `diffuse_radiation` on each hour, next to `radiation`, so a tilted roof or a facade can be calculated. It is part of the hourly forecast option and adds about 5 KB per refresh; no new option.
+
 ### Fixed
 
 - Some mountain stations (for example Schilthorn, Wistätthore, Lohnerhütte SAC) made the integration download whole forecast files of several hundred MB instead of a few KB. Their rows are now found whether MeteoSwiss sorts the station ids as text or as numbers, and stations that share an id with another station type no longer get the wrong rows.

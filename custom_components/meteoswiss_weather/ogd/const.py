@@ -114,6 +114,11 @@ HOURLY_WIND_DIRECTION = "dkl010h0"
 HOURLY_PRECIP_PROBABILITY = "rp0003i0"
 HOURLY_ZERO_DEGREE = "zprfr0hs"
 HOURLY_RADIATION = "gre000h0"
+# Diffuse radiation (W/m²), the hourly mean ending at ``Date``. Built like
+# gre000h0 (point-major, ~5 KB block, docs/ogd.md *Radiation*, measured
+# 2026-12-30). It has no option of its own: it rides the hourly opt-in with
+# the global radiation (ADR-0002 amendment 2026-12-30, issue #318).
+HOURLY_DIFFUSE = "ods000h0"
 # Sunshine duration, minutes per hour (0-60). Point-major (~5 KB block,
 # measured 2026-10-19), so it rides the daily point blocks like the wind files
 # (ADR-0010). It has no hourly opt-in of its own and is not part of
@@ -129,6 +134,7 @@ HOURLY_REQUIRED_PARAMS: tuple[str, ...] = (
     HOURLY_PRECIP_PROBABILITY,
     HOURLY_ZERO_DEGREE,
     HOURLY_RADIATION,
+    HOURLY_DIFFUSE,
 )
 
 # The tiered refresh (ADR-0002 revision 2) fetches the required set in two
@@ -153,6 +159,7 @@ HOURLY_POINT_MAJOR_PARAMS: tuple[str, ...] = (
     HOURLY_PRECIP_PROBABILITY,
     HOURLY_ZERO_DEGREE,
     HOURLY_RADIATION,
+    HOURLY_DIFFUSE,
 )
 
 # Additions behind per-entity gating (ADR-0002). Measured 2026-08-28 and
