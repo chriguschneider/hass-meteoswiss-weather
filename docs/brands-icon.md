@@ -16,25 +16,26 @@ custom_components/meteoswiss_weather/brand/
 
 ## Decision
 
-The icons are the **official MeteoSwiss app icon**, the same files and
-the same maintainer decision as the sibling radar integration (ADR-0003:
-one family, one icon). The reasoning — including the Coat of Arms
-Protection Act consideration for the Swiss cross and the `meteo_france`
-precedent in Home Assistant's own brand set — is recorded in the radar
-repo's
-[`docs/brands-icon.md`](https://github.com/chriguschneider/hass-meteoswiss-radar/blob/master/docs/brands-icon.md)
-and is not repeated here.
+An **own icon from the maintainer's icon family** (maintainer decision,
+2026-12-30): a rain cloud in front of the sun, on the blue ground every
+integration and card of the family shares. The sibling radar integration
+has its own drawing in the same style (ADR-0003, amendment of 2026-12-30).
 
-## Regenerating
+It replaces the official MeteoSwiss app icon, which shipped up to v1.1.1.
 
-Only necessary when MeteoSwiss changes the app icon. Nothing calls this
-automatically — it is not a build step.
+## Source and regenerating
 
-```bash
-pip install Pillow
-python scripts/generate_brands_icon.py
+The source is [`docs/images/icon.svg`](images/icon.svg); the README shows
+the same file. The rules of the family (grid, colours, line widths) are in
+[repo-standard, `docs/icons.md`](https://github.com/chriguschneider/repo-standard/blob/master/docs/icons.md).
+
+After a change to the drawing, render the two PNGs and commit them together
+with it. It is not a build step.
+
+```sh
+rsvg-convert -w 256 -h 256 docs/images/icon.svg -o custom_components/meteoswiss_weather/brand/icon.png
+rsvg-convert -w 512 -h 512 docs/images/icon.svg -o custom_components/meteoswiss_weather/brand/icon@2x.png
 ```
 
 `tests/test_brands_icon.py` guards the shipped files (presence, PNG
-header, dimensions) and the generator's pure logic without Pillow or
-network access.
+header, dimensions) without Pillow or network access.

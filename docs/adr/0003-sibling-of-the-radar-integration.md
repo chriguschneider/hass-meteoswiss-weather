@@ -58,3 +58,12 @@ Folding a weather entity into that repository was considered and rejected:
   therefore discharged. The coupling rule—a radar-side entity reading this
   integration's `weather` entity through the HA state machine, never through
   a private API—remains unchanged and is the enduring integration point.
+
+## Amendment 2026-12-30
+
+The two integrations no longer share one icon file. Each has its own
+drawing from the maintainer's icon family (same ground, colours and line
+widths), so they can be told apart in Home Assistant and still belong
+together; the official MeteoSwiss app icon is no longer used. See
+`docs/brands-icon.md`. The naming pattern and the reciprocal links stay.
+Decided by: owner.

@@ -13,6 +13,10 @@ using the matching section below as release notes.
 
 - The hourly forecast now carries `diffuse_radiation` (W/m²) next to `radiation`, so a solar integration can work out the sun on a tilted roof or a facade. Both are means of the hour before `datetime`. It comes with the hourly option, costs about 5 KB per refresh, and is left out for a point where MeteoSwiss has no value.
 
+### Changed
+
+- **New icon.** The integration has its own icon, a rain cloud in front of the sun, instead of the MeteoSwiss app icon. It shows under *Settings → Devices & services* after a restart; if the old icon stays, clear the browser cache.
+
 ### Fixed
 
 - Some mountain stations (for example Schilthorn, Wistätthore, Lohnerhütte SAC) made the integration download whole forecast files of several hundred MB instead of a few KB. Their rows are now found whether MeteoSwiss sorts the station ids as text or as numbers, and stations that share an id with another station type no longer get the wrong rows.

@@ -59,6 +59,6 @@ jobs:
           cache-dependency-path: requirements_test.txt
       - run: pip install -r requirements_test.txt
       - name: Ruff
-        run: ruff check custom_components tests scripts
+        run: ruff check custom_components tests
       - name: Pytest
         run: pytest -q

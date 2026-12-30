@@ -225,7 +225,7 @@ ADR-0004):
 ### Testing
 
 - `pip install -r requirements_test.txt` once.
-- **Lint**: `ruff check custom_components tests scripts`.
+- **Lint**: `ruff check custom_components tests`.
 - **Tests**: `pytest -q`. Metadata/changelog/brand tests are stdlib-only;
   integration tests use `pytest-homeassistant-custom-component`
   (`hass` fixture, `enable_custom_integrations`), with upstream responses
