@@ -308,3 +308,20 @@ from the bulk parse, so the weather entity's hourly attribute is unchanged.
 
 The decisions above — daily stays default, hourly stays opt-in, every request
 stays conditional, parsing stays in the executor — are unchanged.
+
+## Amendment 2026-12-30 (#318)
+
+**Diffuse radiation joins the hourly point-major group.** `ods000h0` has the
+same layout, size and point blocks as `gre000h0` (docs/ogd.md, *Radiation*).
+Together they are what a tilted roof or a facade needs; global radiation alone
+only allows an estimate.
+
+- Fetched only with the hourly opt-in, in the point-major group next to
+  `gre000h0`, with the same canary, cache and per-run block. No option of its
+  own: one more block costs ~5 KB per refresh.
+- Never fetched whole. A file that is missing, unreadable or not point-major
+  leaves `diffuse_radiation` out of the entries and changes nothing else.
+- New attribute of the hourly forecast entries: `diffuse_radiation` (W/m²), left
+  out when unknown.
+
+Decided by: owner.

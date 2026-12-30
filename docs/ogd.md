@@ -231,7 +231,7 @@ files. Sampling rows at fixed byte offsets across each file shows two layouts:
 | layout | sort key | files |
 |---|---|---|
 | **date-major** (all points per hour block, ~150 KB/h) | `Date`, then a fixed point order | `tre200h0`, `treq10h0`, `treq90h0`; `zprfr0hs` since at least 2026-09-16 (see below) |
-| **point-major** (one point's ~220 rows contiguous, ~5 KB) | `(point_type_id, point_id, Date)` — ends with type-3 rows | `rre150h0`, `rre003i0`, `rp0003i0`, `fu3010h0`, `fu3010h1`, `dkl010h0`, `gre000h0`, `sre000h0` (and `zprfr0hs` until some day between 2026-08-28 and 2026-09-16) |
+| **point-major** (one point's ~220 rows contiguous, ~5 KB) | `(point_type_id, point_id, Date)` — ends with type-3 rows | `rre150h0`, `rre003i0`, `rp0003i0`, `fu3010h0`, `fu3010h1`, `dkl010h0`, `gre000h0`, `ods000h0`, `sre000h0` (and `zprfr0hs` until some day between 2026-08-28 and 2026-09-16) |
 | **point-major, id-sorted** (types mixed) | `(point_id, Date)` | `jww003i0` (`834;3` at 3 MB, `5025;1` at 6 MB); `nprohihs`, `npromths`, `nprolohs` since 2026-08-31 (see below) |
 
 **Sort order of the id (measured 2026-12-30, issue #316).** The tables above
@@ -459,6 +459,24 @@ minimum / total 00:00 – 24:00 local time". They are the same quantity as the
 they cover every point type. The `d`/`0` daily files are **station-only**, so
 using them for the default postal-code point yields no temperatures at all.
 
+### Radiation (`gre000h0`, `ods000h0`) — measured 2026-12-30 (issue #318)
+
+Run `202612301000`, both files downloaded once:
+
+- `ods000h0` ("Diffuse radiation; hourly mean", integer W/m²) is built like
+  `gre000h0`: 30.4 MB, 5818 contiguous point blocks, ids sorted as **text**
+  within each type, header `point_id;point_type_id;Date;ods000h0`, no other
+  columns. One block is ~5 KB.
+- Diffuse is never larger than global (57 000 values checked).
+- **`Date` names the end of the hour**: the value is the mean of the hour
+  before it. Compared with the radiation above the atmosphere at every 23rd
+  point, 20 977 hours with light: read as the start of the hour, 2 329 of them
+  have the sun below the horizon all hour and 3 537 are brighter than space.
+  Read as the end, none are. The same test on `sre000h0` (10 268 hours with
+  sunshine) gives 679 impossible hours for the start and 11 for the end.
+- The hourly forecast entry keeps `Date` as its `datetime`, so a consumer takes
+  `radiation` and `diffuse_radiation` as means of the hour **before** it.
+
 ### Sunshine duration (`sre000h0`) — measured 2026-10-19 (ADR-0010)
 
 Run `202610190800`, full file downloaded once:
@@ -475,13 +493,11 @@ Run `202610190800`, full file downloaded once:
   local calendar day. Köniz (309800/2) totals from this run: 19.10. 203,
   20.10. 71, 21.10. 4, 22.10. 452, 23.10. 81, 24.10. 145, 25.10. 43 (25-hour
   DST day), 26.10. 318, 27.10. 528 min.
-- **Start or end of the hour is not settled.** Across all points on 27.10.
-  the latest non-zero hour is 17:00 UTC (35 min) and the earliest 06:00 UTC
-  (15 min); after sunset and before sunrise respectively under either reading,
-  so the values are model output, not astronomically clipped. Daily totals
-  are identical under both readings because the hours around midnight are 0.
-  The integration stamps the hourly entry with `Date`, like every other
-  hourly parameter.
+- **`Date` names the end of the hour** (settled 2026-12-30, see *Radiation*
+  below; the first reading of 2026-10-19 could not tell). Daily totals are
+  identical under both readings because the hours around midnight are 0. The
+  integration stamps the hourly entry with `Date`, like every other hourly
+  parameter.
 - Type-3 point ids in the live file start at 435; the fixture
   `vnut12.lssw.202610190800.sre000h0.csv` keeps 48 real rows each of
   1/1, 309800/2 and 435/3.
