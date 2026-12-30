@@ -9,6 +9,10 @@ using the matching section below as release notes.
 
 ## [Unreleased]
 
+### Fixed
+
+- Some mountain stations (for example Schilthorn, Wistätthore, Lohnerhütte SAC) made the integration download whole forecast files of several hundred MB instead of a few KB. Their rows are now found whether MeteoSwiss sorts the station ids as text or as numbers, and stations that share an id with another station type no longer get the wrong rows.
+
 ## [v1.1.1] — 2026-12-20
 
 ![The history of the sensor "High temperature today" with version 1.1.0: three one-hour gaps in 31 hours, each time the forecast could not be read.](https://raw.githubusercontent.com/chriguschneider/hass-meteoswiss-weather/master/docs/images/forecast-gaps.png)

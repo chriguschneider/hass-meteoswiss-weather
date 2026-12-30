@@ -68,8 +68,14 @@ async def classify_layout(reader: RangeReader) -> FileLayout:
         return FileLayout.FALLBACK
 
     dates = [r.date for r in rows]
-    type_keys = [(r.point_type_id, r.point_id) for r in rows]
-    ids = [r.point_id for r in rows]
+    # Upstream sorts the point id as a number in some files and as text in
+    # others (docs/ogd.md §E4), so either order counts as sorted.
+    def sorted_by(layout: FileLayout) -> bool:
+        return any(
+            _nondecreasing([_row_key(layout, r, text) for r in rows])
+            and len({_row_key(layout, r, text) for r in rows}) > 1
+            for text in (False, True)
+        )
 
     # A many-block date-major file (the hourly files, ~220 hour blocks) has
     # every widely spaced probe in a different block, so the dates strictly
@@ -79,9 +85,9 @@ async def classify_layout(reader: RangeReader) -> FileLayout:
     if _increasing(dates):
         return FileLayout.DATE_MAJOR
     point_major: FileLayout | None = None
-    if _nondecreasing(type_keys) and len(set(type_keys)) > 1:
+    if sorted_by(FileLayout.POINT_MAJOR_TYPE):
         point_major = FileLayout.POINT_MAJOR_TYPE
-    elif _nondecreasing(ids) and len(set(ids)) > 1:
+    elif sorted_by(FileLayout.POINT_MAJOR_ID):
         point_major = FileLayout.POINT_MAJOR_ID
     if point_major is not None:
         # A few-block date-major file can alias with the probes: with about one
@@ -107,13 +113,18 @@ async def classify_layout(reader: RangeReader) -> FileLayout:
     return FileLayout.FALLBACK
 
 
-def _row_key(layout: FileLayout, row: _Row) -> tuple:
-    if layout is FileLayout.POINT_MAJOR_TYPE:
-        return (row.point_type_id, row.point_id)
-    return (row.point_id,)
+def _id_key(point_id: int, text: bool) -> int | str:
+    """The id as upstream sorted it: as a number or as text (§E4)."""
+    return str(point_id) if text else point_id
 
 
-def _target_key(layout: FileLayout, point: ForecastPoint) -> tuple:
+def _row_key(layout: FileLayout, row: _Row, text: bool = False) -> tuple:
     if layout is FileLayout.POINT_MAJOR_TYPE:
-        return (point.point_type_id, point.point_id)
-    return (point.point_id,)
+        return (row.point_type_id, _id_key(row.point_id, text))
+    return (_id_key(row.point_id, text),)
+
+
+def _target_key(layout: FileLayout, point: ForecastPoint, text: bool = False) -> tuple:
+    if layout is FileLayout.POINT_MAJOR_TYPE:
+        return (point.point_type_id, _id_key(point.point_id, text))
+    return (_id_key(point.point_id, text),)

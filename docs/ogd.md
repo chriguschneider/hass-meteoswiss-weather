@@ -234,6 +234,18 @@ files. Sampling rows at fixed byte offsets across each file shows two layouts:
 | **point-major** (one point's ~220 rows contiguous, ~5 KB) | `(point_type_id, point_id, Date)` — ends with type-3 rows | `rre150h0`, `rre003i0`, `rp0003i0`, `fu3010h0`, `fu3010h1`, `dkl010h0`, `gre000h0`, `sre000h0` (and `zprfr0hs` until some day between 2026-08-28 and 2026-09-16) |
 | **point-major, id-sorted** (types mixed) | `(point_id, Date)` | `jww003i0` (`834;3` at 3 MB, `5025;1` at 6 MB); `nprohihs`, `npromths`, `nprolohs` since 2026-08-31 (see below) |
 
+**Sort order of the id (measured 2026-12-30, issue #316).** The tables above
+say `point_id`, but the order differs per file. In `rre150h0`, run
+`202612300800` (5819 point blocks), the `point_major` file sorts the id **as
+text** within type 1 (1120 points: `…, 10239, 1024, …, 10299, 103, …`) and
+type 3 (628 points: `1007, 1008, …, 1169, 213, …, 900`); type 2 (4071 postal
+codes, all the same length) is the same in both orders. `jww003i0` (id-sorted)
+sorts the id **as a number**. Upstream re-sorts without notice, so the client
+tries the numeric order and then the text order and accepts a block only if
+the row before it belongs to another point. In an id-sorted file an id can
+exist in several types in adjacent blocks (89 ids of the point list; id 464 is
+type 1 and type 3), so only the rows of the demanded `(type, id)` are taken.
+
 **Cloud-layer unit change (issue #97):** `nprohihs`, `npromths`, `nprolohs`
 changed from **percent (0–100)** to **fraction (0–1, two decimal places)**
 between the runs of 2026-08-27 and 2026-08-31. The change was not announced;
