@@ -404,13 +404,21 @@ async def test_hourly_radiation_and_zero_degree_level(
     hass: HomeAssistant,
     hourly_config_entry: MockConfigEntry,
     mock_ogd: AiohttpClientMocker,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """B8/B10 (issue #135): radiation and zero_degree_level appear in hourly dicts.
+
+    The trimmed fixtures are too small for the diffuse file to be addressed
+    without a bulk read, which its optional status forbids (issue #318), so the
+    optional set is emptied here to test the attribute wiring.
 
     Both parameters are in HOURLY_REQUIRED_PARAMS (no extra option needed) and
     their fixture files carry non-None values for point 309800;2. The test
     checks that _as_hourly_forecast includes them.
     """
+    monkeypatch.setattr(
+        "custom_components.meteoswiss_weather.ogd.backend.HOURLY_OPTIONAL_PARAMS", ()
+    )
     with freeze_time(datetime(2026, 8, 27, 0, 0, tzinfo=UTC)):
         await _setup(hass, hourly_config_entry)
 
@@ -428,6 +436,9 @@ async def test_hourly_radiation_and_zero_degree_level(
     #   zprfr0hs (zero_degree_level): 2500 m.
     assert "radiation" in first, "radiation key missing from hourly forecast"
     assert first["radiation"] == 0.0
+    # Issue #318: diffuse radiation rides along; 0 W/m² at midnight.
+    assert first["diffuse_radiation"] == 0.0
+    assert response[_ENTITY_ID]["forecast"][10]["diffuse_radiation"] == 49.0
     assert "zero_degree_level" in first, "zero_degree_level key missing"
     assert first["zero_degree_level"] == 2500.0
 
@@ -457,6 +468,34 @@ def test_hourly_radiation_and_zero_degree_level_absent_when_none() -> None:
     result = MeteoSwissWeather._as_hourly_forecast(hour)
     assert "radiation" not in result
     assert "zero_degree_level" not in result
+
+
+async def test_hourly_without_diffuse_file_keeps_everything_else(
+    hass: HomeAssistant,
+    hourly_config_entry: MockConfigEntry,
+    mock_ogd: AiohttpClientMocker,
+) -> None:
+    """Issue #318: a file that cannot be read leaves only its attribute out.
+
+    The trimmed fixture is too small to be addressed without a bulk read, which
+    the optional diffuse file never does, so it plays the unreadable file.
+    """
+    with freeze_time(datetime(2026, 8, 27, 0, 0, tzinfo=UTC)):
+        await _setup(hass, hourly_config_entry)
+
+        response = await hass.services.async_call(
+            "weather",
+            "get_forecasts",
+            {"entity_id": _ENTITY_ID, "type": "hourly"},
+            blocking=True,
+            return_response=True,
+        )
+
+    forecast = response[_ENTITY_ID]["forecast"]
+    assert len(forecast) == 24
+    assert "diffuse_radiation" not in forecast[0]
+    assert forecast[0]["radiation"] == 0.0
+    assert forecast[0]["zero_degree_level"] == 2500.0
 
 
 async def test_hourly_gated_attributes_absent_without_options(

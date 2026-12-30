@@ -47,6 +47,7 @@ from custom_components.meteoswiss_weather.ogd.const import (
     HOURLY_CLOUD_LOW,
     HOURLY_CLOUD_MID,
     HOURLY_CLOUD_PARAMS,
+    HOURLY_DIFFUSE_RADIATION,
     HOURLY_PRECIP_PROBABILITY,
     HOURLY_RADIATION,
     HOURLY_REQUIRED_PARAMS,
@@ -733,6 +734,16 @@ def test_parse_hourly_b8_zero_degree_level() -> None:
     assert hourly[0].zero_degree_level == 2500.0
     # All 24 hours have a value.
     assert all(h.zero_degree_level is not None for h in hourly)
+
+
+def test_parse_hourly_diffuse_radiation() -> None:
+    """Issue #318: ods000h0 maps to diffuse_radiation on HourlyForecast."""
+    text = _fixture_text(f"vnut12.lssw.{RUN_TS}.{HOURLY_DIFFUSE_RADIATION}.csv")
+    hourly = parse_hourly({HOURLY_DIFFUSE_RADIATION: text}, _koeniz_point())
+    assert len(hourly) == 24
+    assert hourly[0].diffuse_radiation == 0.0
+    assert hourly[10].diffuse_radiation == 49.0
+    assert hourly[10].radiation is None
 
 
 def test_parse_hourly_b10_radiation() -> None:

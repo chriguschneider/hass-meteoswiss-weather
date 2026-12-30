@@ -53,6 +53,30 @@ _ASSET_BASE = (
 )
 
 
+def _catalog_bytes(name: str) -> bytes:
+    """A STAC fixture with the diffuse-radiation asset added (issue #318).
+
+    The stored catalogs were cut before ``ods000h0`` was added to the hourly
+    set; it is published beside ``gre000h0`` with the same URL pattern, so the
+    entry is derived from the ``gre000h0`` one instead of editing the capture.
+    """
+    import json
+
+    def add(assets: dict) -> None:
+        key = f"vnut12.lssw.{_RUN_TS}.gre000h0.csv"
+        if key in assets:
+            assets[key.replace("gre000h0", "ods000h0")] = {
+                **assets[key],
+                "href": assets[key]["href"].replace("gre000h0", "ods000h0"),
+            }
+
+    doc = json.loads(_fixture_bytes(name))
+    add(doc.get("assets", {}))
+    for feature in doc.get("features", []):
+        add(feature.get("assets", {}))
+    return json.dumps(doc).encode()
+
+
 def _fixture_bytes(name: str) -> bytes:
     if name == f"vnut12.lssw.{_RUN_TS}.ods000h0.csv":
         return _redated_sunshine_bytes(
@@ -192,13 +216,13 @@ def _register_mock_ogd(
     for _date_str in _DAY_ITEM_DATES:
         aioclient_mock.get(
             stac_day_item_url(COLLECTION_FORECAST, f"{_date_str}-ch"),
-            content=_fixture_bytes("ogd-local-forecasting_20260827-ch.json"),
+            content=_catalog_bytes("ogd-local-forecasting_20260827-ch.json"),
         )
 
     # STAC items listing for the local-forecast collection (last-resort fallback).
     aioclient_mock.get(
         stac_items_url(COLLECTION_FORECAST),
-        content=_fixture_bytes("ogd-local-forecasting_items.json"),
+        content=_catalog_bytes("ogd-local-forecasting_items.json"),
     )
 
     # Daily parameter CSV files for the fixture run.

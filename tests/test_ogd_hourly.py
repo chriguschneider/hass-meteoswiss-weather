@@ -566,6 +566,39 @@ async def test_ladder_point_major_block_is_whole_run_and_hint_is_level_zero() ->
     assert warm.requests < cold.requests
 
 
+async def test_ladder_without_escalation_refuses_the_full_file() -> None:
+    """Issue #318: a file nothing cheaper can address is never read whole when the
+    caller forbids it (diffuse radiation, ADR-0002 amendment 2026-12-30)."""
+    data = _shuffled()
+    reader = H._CountingReader(_MemReader(data), 96, escalate=False)
+    with pytest.raises(H.SeriesUnavailable):
+        await H._fetch_series(
+            reader,
+            _TARGET,
+            window_start=None,
+            window_end=None,
+            hint=None,
+            utc_day=None,
+            step=timedelta(hours=1),
+        )
+    assert reader.bytes < len(data)
+
+
+async def test_ladder_without_escalation_still_addresses_a_point_block() -> None:
+    reader = H._CountingReader(_MemReader(_point_major_type()), 96, escalate=False)
+    result = await H._fetch_series(
+        reader,
+        _TARGET,
+        window_start=None,
+        window_end=None,
+        hint=None,
+        utc_day=None,
+        step=timedelta(hours=1),
+    )
+    assert result.level < 3
+    assert len(_series_hours(result)) == _HOURS
+
+
 async def test_ladder_unrecognised_layout_reads_the_full_file() -> None:
     result = await _series(_shuffled())
     assert result.layout is FileLayout.FALLBACK
