@@ -4,7 +4,7 @@
 
 ```
 pip install -r requirements_test.txt
-ruff check custom_components tests scripts
+ruff check custom_components tests
 pytest -q
 ```
 

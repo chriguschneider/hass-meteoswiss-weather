@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/chriguschneider/hass-meteoswiss-weather/master/docs/images/icon.svg" alt="MeteoSwiss Weather icon: a rain cloud in front of the sun" width="120" />
+</p>
+
 <h1 align="center">MeteoSwiss Weather</h1>
 
 <p align="center"><strong>The most complete MeteoSwiss integration for Home Assistant.</strong><br />
@@ -417,8 +421,8 @@ this integration ──(hourly forecast, option on)──▶ hass-meteoswiss-rad
 
 - [**MeteoSwiss Radar**](https://github.com/chriguschneider/hass-meteoswiss-radar)
   ([forum thread](https://community.home-assistant.io/t/1022501)): the app's
-  animated rain radar as a dashboard card. Same author, same icon, deliberately
-  a separate install
+  animated rain radar as a dashboard card. Same author, same icon
+  family, deliberately a separate install
   ([ADR-0003](docs/adr/0003-sibling-of-the-radar-integration.md)).
 - [**Weather Station Card**](https://github.com/chriguschneider/weather-station-card)
   ([forum thread](https://community.home-assistant.io/t/1011385)): one chart
@@ -429,7 +433,7 @@ this integration ──(hourly forecast, option on)──▶ hass-meteoswiss-rad
 
 Issues and pull requests are welcome. [AGENTS.md](AGENTS.md) has the working
 agreement, [docs/ogd.md](docs/ogd.md) the measured facts about the MeteoSwiss
-files, and `ruff check custom_components tests scripts` and `pytest -q` run the
+files, and `ruff check custom_components tests` and `pytest -q` run the
 checks. Corrections to the German, French and Italian texts from native
 speakers are a good first contribution.
 

@@ -84,7 +84,7 @@ From AGENTS.md:
   citing an issue (`#123`) or an ADR: those record why odd-looking code is
   the way it is.
 - **Generated artifacts in sync** — a change to the sources of a committed
-  output (the brand icons from `scripts/generate_brands_icon.py`, a
+  output (the brand icons from `docs/images/icon.svg`, a
   refreshed fixture) carries the regenerated output in the same commit.
 - **Accepted ADRs are amended, not rewritten** — flag a diff that edits
   the decision text of an accepted ADR instead of appending a dated

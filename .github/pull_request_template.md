@@ -30,5 +30,5 @@ How was this tested?
 - [ ] Stays on the official open data (ADR-0001) and within the traffic budget (ADR-0002)
 - [ ] I have performed a self-review of my own code
 - [ ] I have updated the documentation and CHANGELOG.md if applicable
-- [ ] Tests pass (`ruff check custom_components tests scripts`, `pytest -q`)
+- [ ] Tests pass (`ruff check custom_components tests`, `pytest -q`)
 - [ ] No new warnings are generated
