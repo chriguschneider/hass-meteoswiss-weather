@@ -27,6 +27,7 @@ from .const import (
     DAILY_ZERO_DEGREE_WINDOW_HOURS,
     FORECAST_ENCODING,
     HOURLY_HORIZON_FULL_RUN,
+    HOURLY_OPTIONAL_PARAMS,
     HOURLY_PRECIP_PROBABILITY,
     HOURLY_REQUIRED_PARAMS,
     HOURLY_SUNSHINE,
@@ -41,7 +42,13 @@ from .forecast import (
     parse_daily,
     parse_hourly,
 )
-from .hourly import FileHint, fetch_series, fetch_series_windows, horizon_end_utc
+from .hourly import (
+    FileHint,
+    SeriesUnavailable,
+    fetch_series,
+    fetch_series_windows,
+    horizon_end_utc,
+)
 from .models import (
     DailyBundle,
     DailyForecast,
@@ -234,6 +241,7 @@ class BulkCsvBackend:
         label: str,
         degrade_absent: bool,
         chunked: bool = False,
+        escalate: bool = True,
     ) -> str | None:
         """Return ``point``'s rows of ``param`` for ``run``, using the shared cache.
 
@@ -273,6 +281,7 @@ class BulkCsvBackend:
                 utc_day=run.timestamp.date(),
                 step=step,
                 limiter=self._limiter,
+                escalate=escalate,
             )
         else:
             result = await fetch_series(
@@ -285,6 +294,7 @@ class BulkCsvBackend:
                 utc_day=run.timestamp.date(),
                 step=step,
                 limiter=self._limiter,
+                escalate=escalate,
             )
         # Escalating to a prefix or the whole file is correct but worth seeing:
         # it usually means upstream re-sorted the file.
@@ -877,7 +887,14 @@ class BulkCsvBackend:
         # zero-degree blocks) is reused here without a second download, and a file
         # fetched here is likewise reused by a later daily refresh of the same run
         # (issue #123).
-        run = await self._resolve_run(run, params)
+        # Optional files (diffuse radiation, ADR-0002 amendment 2026-12-30) do not
+        # decide whether a run is complete, are skipped when the run lacks them and
+        # are never fetched whole: they only ever add their own field.
+        optional = set(HOURLY_OPTIONAL_PARAMS)
+        run = await self._resolve_run(
+            run, tuple(p for p in params if p not in optional)
+        )
+        params = tuple(p for p in params if p not in optional or p in run.assets)
         self._reset_series_cache(run)
         now = datetime.now(UTC)
         horizon_end = horizon_end_utc(horizon_days, now)
@@ -893,9 +910,9 @@ class BulkCsvBackend:
             window_start = horizon_start if horizon_end is not None else None
             chunked = False
 
-        results = await asyncio.gather(
-            *(
-                self._fetch_one(
+        async def fetch(param: str) -> str | None:
+            try:
+                return await self._fetch_one(
                     point,
                     run,
                     param,
@@ -905,10 +922,15 @@ class BulkCsvBackend:
                     label="hourly",
                     degrade_absent=False,
                     chunked=chunked,
+                    escalate=param not in optional,
                 )
-                for param in params
-            )
-        )
+            except (SeriesUnavailable, OgdConnectionError) as err:
+                if param not in optional:
+                    raise
+                _LOGGER.debug("optional hourly file %s left out: %s", param, err)
+                return None
+
+        results = await asyncio.gather(*(fetch(param) for param in params))
         text_by_param: dict[str, str] = {
             param: text
             for param, text in zip(params, results, strict=True)

@@ -22,6 +22,7 @@ from .const import (
     HOURLY_CLOUD_HIGH,
     HOURLY_CLOUD_LOW,
     HOURLY_CLOUD_MID,
+    HOURLY_DIFFUSE_RADIATION,
     HOURLY_GUST,
     HOURLY_PRECIP_PROBABILITY,
     HOURLY_PRECIPITATION,
@@ -86,6 +87,7 @@ _HOURLY_FIELDS: dict[str, str] = {
     HOURLY_PRECIP_PROBABILITY: "precipitation_probability",
     HOURLY_ZERO_DEGREE: "zero_degree_level",
     HOURLY_RADIATION: "radiation",
+    HOURLY_DIFFUSE_RADIATION: "diffuse_radiation",
     # Sunshine minutes per hour, filed in the store from the daily block
     # (issue #178, ADR-0010). Integer, like ``symbol`` (see _HOURLY_INT_FIELDS).
     HOURLY_SUNSHINE: "sunshine_duration",

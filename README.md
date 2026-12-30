@@ -133,7 +133,7 @@ before you save.
 | Option | Gives you | Per refresh |
 |---|---|---|
 | *(always on)* | daily forecast, current conditions, zero-degree level | ~0.35 MB |
-| Hourly forecast | temperature, rain, chance of rain, wind, radiation, sunshine and zero-degree level for every hour | + ~0.3 MB |
+| Hourly forecast | temperature, rain, chance of rain, wind, global and diffuse radiation, sunshine and zero-degree level for every hour | + ~0.3 MB |
 | Cloud cover layers | total cloud cover and the high, mid and low layers per hour | + ~0.05 MB |
 | Temperature percentiles | the uncertainty band of the temperature forecast per hour | + ~0.5 MB |
 | Pollen | one sensor per pollen type the station measures | one small file per hour |
@@ -221,7 +221,8 @@ always there when a card opens. Per hour:
 | `precipitation` | Hourly precipitation sum | mm |
 | `precipitation_probability` | Probability of precipitation in the 3-hour window ending at that hour | % |
 | `wind_speed` / `wind_gust_speed` / `wind_bearing` | Hourly mean wind, gust and direction | km/h, km/h, ° |
-| `radiation` | Global (incoming short-wave) solar radiation | W/m² |
+| `radiation` | Global (incoming short-wave) solar radiation, mean of the hour before `datetime` | W/m² |
+| `diffuse_radiation` | Diffuse part of the solar radiation, mean of the hour before `datetime`; left out when MeteoSwiss has no value for your point | W/m² |
 | `zero_degree_level` | Altitude of the 0 °C isotherm (snow-line material) | m |
 | `sunshine_duration` | Minutes of sunshine in that hour (0–60) | min |
 | `cloud_coverage` | Total cloud cover, the maximum of the three layers — **only with the cloud-layers option** | % |

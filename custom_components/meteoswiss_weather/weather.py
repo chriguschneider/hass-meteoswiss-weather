@@ -360,6 +360,8 @@ class MeteoSwissWeather(CoordinatorEntity[StationCoordinator], WeatherEntity):
         # present whenever the hourly opt-in is on (both are in HOURLY_REQUIRED_PARAMS).
         if hour.radiation is not None:
             forecast["radiation"] = hour.radiation
+        if hour.diffuse_radiation is not None:
+            forecast["diffuse_radiation"] = hour.diffuse_radiation
         if hour.zero_degree_level is not None:
             forecast["zero_degree_level"] = hour.zero_degree_level
         # ADR-0010: sunshine minutes this hour, from the daily point block.

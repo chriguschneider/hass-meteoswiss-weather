@@ -114,11 +114,18 @@ HOURLY_WIND_DIRECTION = "dkl010h0"
 HOURLY_PRECIP_PROBABILITY = "rp0003i0"
 HOURLY_ZERO_DEGREE = "zprfr0hs"
 HOURLY_RADIATION = "gre000h0"
+# Diffuse radiation, same layout and size as gre000h0 (docs/ogd.md, *Radiation*;
+# ADR-0002 amendment 2026-12-30). No option of its own.
+HOURLY_DIFFUSE_RADIATION = "ods000h0"
 # Sunshine duration, minutes per hour (0-60). Point-major (~5 KB block,
 # measured 2026-10-19), so it rides the daily point blocks like the wind files
 # (ADR-0010). It has no hourly opt-in of its own and is not part of
 # HOURLY_REQUIRED_PARAMS; the daily refresh always fetches it.
 HOURLY_SUNSHINE = "sre000h0"
+# Hourly files that may be absent from a run or unreadable without a bulk read:
+# they never decide whether a run is complete and are never fetched whole
+# (ADR-0002 amendment 2026-12-30). Their field simply stays unset.
+HOURLY_OPTIONAL_PARAMS: tuple[str, ...] = (HOURLY_DIFFUSE_RADIATION,)
 HOURLY_REQUIRED_PARAMS: tuple[str, ...] = (
     HOURLY_TEMPERATURE,
     HOURLY_PRECIPITATION,
@@ -129,6 +136,7 @@ HOURLY_REQUIRED_PARAMS: tuple[str, ...] = (
     HOURLY_PRECIP_PROBABILITY,
     HOURLY_ZERO_DEGREE,
     HOURLY_RADIATION,
+    HOURLY_DIFFUSE_RADIATION,
 )
 
 # The tiered refresh (ADR-0002 revision 2) fetches the required set in two
@@ -153,6 +161,7 @@ HOURLY_POINT_MAJOR_PARAMS: tuple[str, ...] = (
     HOURLY_PRECIP_PROBABILITY,
     HOURLY_ZERO_DEGREE,
     HOURLY_RADIATION,
+    HOURLY_DIFFUSE_RADIATION,
 )
 
 # Additions behind per-entity gating (ADR-0002). Measured 2026-08-28 and

@@ -54,6 +54,10 @@ _ASSET_BASE = (
 
 
 def _fixture_bytes(name: str) -> bytes:
+    if name == f"vnut12.lssw.{_RUN_TS}.ods000h0.csv":
+        return _redated_sunshine_bytes(
+            _DIFFUSE_REAL_FIXTURE, _DIFFUSE_REDATE_DAYS, _DIFFUSE_NOT_BEFORE
+        )
     return (FIXTURES / name).read_bytes()
 
 
@@ -67,9 +71,20 @@ def _fixture_bytes(name: str) -> bytes:
 # (2026-10-19 → 2026-08-27).
 _SUNSHINE_REAL_FIXTURE = "vnut12.lssw.202610190800.sre000h0.csv"
 _SUNSHINE_REDATE_DAYS = 53
+# Same derivation for diffuse radiation (issue #318): the only real file is from
+# run 202612301000 (tests/README.md); 126 days is the gap to 2026-08-27 (local
+# midnight of the real file's first row, 23:00 UTC, lands on 2026-08-26).
+_DIFFUSE_REAL_FIXTURE = "vnut12.lssw.202612301000.ods000h0.csv"
+_DIFFUSE_REDATE_DAYS = 126
+# The real file starts one hour before the fixture day; drop that row.
+_DIFFUSE_NOT_BEFORE = datetime(2026, 8, 27, tzinfo=UTC)
 
 
-def _redated_sunshine_bytes() -> bytes:
+def _redated_sunshine_bytes(
+    real: str = _SUNSHINE_REAL_FIXTURE,
+    days: int = _SUNSHINE_REDATE_DAYS,
+    not_before: datetime | None = None,
+) -> bytes:
     """The real sunshine fixture re-dated into the fixture run's week.
 
     Every ``Date`` cell (``YYYYMMDDHHMM`` UTC) is shifted back
@@ -78,8 +93,8 @@ def _redated_sunshine_bytes() -> bytes:
     """
     from datetime import timedelta
 
-    shift = timedelta(days=_SUNSHINE_REDATE_DAYS)
-    text = (FIXTURES / _SUNSHINE_REAL_FIXTURE).read_text(encoding="iso-8859-1")
+    shift = timedelta(days=days)
+    text = (FIXTURES / real).read_text(encoding="iso-8859-1")
     lines = text.splitlines()
     out = [lines[0]]  # header
     for line in lines[1:]:
@@ -94,6 +109,8 @@ def _redated_sunshine_bytes() -> bytes:
             int(stamp[10:12]),
             tzinfo=UTC,
         ) - shift
+        if not_before is not None and when < not_before:
+            continue
         out.append(
             f"{point_id};{point_type_id};{when.strftime('%Y%m%d%H%M')};{value}"
         )

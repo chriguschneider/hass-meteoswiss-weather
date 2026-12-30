@@ -257,6 +257,8 @@ class HourlyForecast:
     zero_degree_level: float | None = None
     # Global radiation (W/m²).
     radiation: float | None = None
+    # Diffuse radiation (W/m²), mean of the hour before ``time``.
+    diffuse_radiation: float | None = None
     # Sunshine duration in this hour (minutes, 0-60). Filed in the forecast
     # store from the daily point block (issue #178, ADR-0010); it never gates
     # whether an hour renders.

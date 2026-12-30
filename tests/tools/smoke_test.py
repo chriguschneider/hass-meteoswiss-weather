@@ -93,6 +93,10 @@ HOURLY_EXPECTED_LAYOUT = {
     "fu3010h0": {"point"},
     "fu3010h1": {"point"},
     "dkl010h0": {"point"},
+    # Global and diffuse radiation (issue #318): point-major, measured
+    # 2026-12-30 (docs/ogd.md, *Radiation*).
+    "gre000h0": {"point"},
+    "ods000h0": {"point"},
     "nprohihs": {"date", "point"},
     "npromths": {"date", "point"},
     "nprolohs": {"date", "point"},
