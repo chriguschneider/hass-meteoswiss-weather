@@ -156,7 +156,8 @@ switch the weather station you choose what happens to the recorded history:
 sensors' states and long-term statistics are cleared), or *backfill* it
 (statistics rewritten from the new station's official history,
 [ADR-0007](docs/adr/0007-station-history-backfill.md); the import runs in the
-background and reports through a notification).
+background and reports through a notification). A separate precipitation
+station keeps its own history and is not backfilled.
 
 Measured in September 2026 for one place. MeteoSwiss adjusts the coming hours
 about once an hour, so with everything switched on expect around **1.2 MB per

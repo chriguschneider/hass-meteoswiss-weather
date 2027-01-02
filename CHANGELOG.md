@@ -9,6 +9,29 @@ using the matching section below as release notes.
 
 ## [Unreleased]
 
+## [v1.2.1-beta.1] — 2027-01-02
+
+![Entity list after moving a test entry from Bern to Zürich. Before: every sensor twice, the old ones unavailable. After: each sensor once, with the same entity IDs as before the move.](https://raw.githubusercontent.com/chriguschneider/hass-meteoswiss-weather/master/docs/images/keep-entities.png)
+
+**Moving to another place keeps your sensors.** Until now, a new forecast point under *Reconfigure* created a second set of sensors and left the old ones dead, so dashboards and automations broke. And when MeteoSwiss does not answer once, the forecast sensors keep their values.
+
+**What you need to do:** nothing. This is a beta for anyone who wants to change their place or uses a separate precipitation station. In HACS, open the integration, choose *Redownload* and pick this version.
+
+### Details
+
+#### Fixed
+
+- Changing the forecast point under *Reconfigure* keeps the entities, their names and their history, as the documentation promised. As before, sensors that a newly chosen weather station does not measure are removed.
+- If you changed the point with an older version, the dead sensors from back then are still there. Delete them before you move back to that earlier point, otherwise they come back to life and the ones you use now go dead.
+- With a separate precipitation station, *Backfill* and the action *Import history* no longer overwrite the precipitation statistics with values of the main weather station. Statistics that were already overwritten cannot be restored.
+- With a separate precipitation station that stays the same, *Discard* keeps its history.
+- The forecast, zero-degree and traffic sensors no longer become unavailable when a single refresh fails.
+
+#### Under the hood
+
+- Beta versions are published as pre-releases, so HACS offers them only to people who asked for betas.
+- CI uses newer versions of its GitHub Actions.
+
 ## [v1.2.0] — 2026-12-30
 
 ![Three days of hourly solar radiation forecast for Mürren: the new diffuse part in blue under the total in yellow; on the partly sunny first day the total rises far above it, on the cloudy third day almost everything is diffuse.](https://raw.githubusercontent.com/chriguschneider/hass-meteoswiss-weather/master/docs/images/diffuse-radiation.png)
@@ -843,7 +866,8 @@ integration produces a weather entity (see the tracking issue in the README).
   tag-triggered release gate with a zip asset, and the opt-in Claude agent
   workflows (label, mention, autopilot, reviewer)
 
-[Unreleased]: https://github.com/chriguschneider/hass-meteoswiss-weather/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/chriguschneider/hass-meteoswiss-weather/compare/v1.2.1-beta.1...HEAD
+[v1.2.1-beta.1]: https://github.com/chriguschneider/hass-meteoswiss-weather/compare/v1.2.0...v1.2.1-beta.1
 [v1.2.0]: https://github.com/chriguschneider/hass-meteoswiss-weather/compare/v1.1.1...v1.2.0
 [v1.1.1]: https://github.com/chriguschneider/hass-meteoswiss-weather/compare/v1.1.0...v1.1.1
 [v1.1.0]: https://github.com/chriguschneider/hass-meteoswiss-weather/compare/v1.0.0...v1.1.0
