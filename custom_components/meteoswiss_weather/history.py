@@ -530,14 +530,20 @@ def async_move_entities(
             continue
         registry.async_update_entity(ent.entity_id, new_unique_id=new_uid)
 
+    # Looked up among the entry's own devices: identifiers are unique per config
+    # entry only, and ``async_get_device`` goes away with Home Assistant 2027.8.
     dev_reg = dr.async_get(hass)
-    device = dev_reg.async_get_device(identifiers={(DOMAIN, old_id)})
-    if device is None or entry.entry_id not in device.config_entries:
-        return
-    if dev_reg.async_get_device(identifiers={(DOMAIN, new_id)}) is not None:
+    devices = dr.async_entries_for_config_entry(dev_reg, entry.entry_id)
+    device = next((d for d in devices if (DOMAIN, old_id) in d.identifiers), None)
+    if device is None or any((DOMAIN, new_id) in d.identifiers for d in devices):
         return
     identifiers = (device.identifiers - {(DOMAIN, old_id)}) | {(DOMAIN, new_id)}
-    dev_reg.async_update_device(device.id, new_identifiers=identifiers)
+    try:
+        dev_reg.async_update_device(device.id, new_identifiers=identifiers)
+    except HomeAssistantError:
+        # Older versions keep identifiers unique across entries, so a leftover
+        # device of another entry can hold the target.
+        _LOGGER.debug("device identifier %s is taken, device not moved", new_id)
 
 
 @callback
