@@ -40,10 +40,16 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .const import CONF_POINT_ID, CONF_POINT_TYPE_ID, DOMAIN
+from .const import (
+    CONF_POINT_ID,
+    CONF_POINT_TYPE_ID,
+    CONF_PRECIP_STATION_ABBR,
+    DOMAIN,
+)
 from .ogd import HourlyHistoryRow, OgdError, fetch_station_history
 
 _LOGGER = logging.getLogger(__name__)
@@ -52,9 +58,17 @@ _LOGGER = logging.getLogger(__name__)
 # to equal it exactly when importing under a sensor's own statistic id.
 _RECORDER_DOMAIN = "recorder"
 
+# Sensor key of the reading a separate precipitation station feeds (ADR-0006).
+_PRECIPITATION_KEY = "precipitation"
 
-def _station_entity_ids(hass: HomeAssistant, entry: ConfigEntry) -> list[str]:
+
+def _station_entity_ids(
+    hass: HomeAssistant, entry: ConfigEntry, *, keep_precipitation: bool = False
+) -> list[str]:
     """Entity ids of this entry's station-backed sensors (the ones with history).
+
+    ``keep_precipitation`` leaves the ``precipitation`` sensor out: with a
+    separate precipitation station (ADR-0006) it is not fed by the main station.
 
     Only the SwissMetNet observation sensors carry measurement history tied to
     the station; the forecast-derived sensors (``*_today``) come from the
@@ -65,7 +79,11 @@ def _station_entity_ids(hass: HomeAssistant, entry: ConfigEntry) -> list[str]:
     from .sensor import _SENSORS
 
     device_unique_id = f"{entry.data[CONF_POINT_TYPE_ID]}-{entry.data[CONF_POINT_ID]}"
-    station_unique_ids = {f"{device_unique_id}_{desc.key}" for desc in _SENSORS}
+    station_unique_ids = {
+        f"{device_unique_id}_{desc.key}"
+        for desc in _SENSORS
+        if not (keep_precipitation and desc.key == _PRECIPITATION_KEY)
+    }
 
     registry = er.async_get(hass)
     return [
@@ -76,7 +94,9 @@ def _station_entity_ids(hass: HomeAssistant, entry: ConfigEntry) -> list[str]:
 
 
 async def async_discard_station_history(
-    hass: HomeAssistant, entry: ConfigEntry
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    new_precip_station_abbr: str = "",
 ) -> None:
     """Purge the station sensors' states and clear their long-term statistics.
 
@@ -84,8 +104,18 @@ async def async_discard_station_history(
     and the long-term statistics (keyed by the same statistic ids as the sensor
     entities) are cleared. No-op when there are no station entities yet or the
     recorder is not loaded.
+
+    A separate precipitation station (ADR-0006) feeds the ``precipitation``
+    sensor, not the main station: its history is kept when the entry's current
+    precipitation station equals ``new_precip_station_abbr`` (the new choice,
+    not empty). If the source of that sensor changes, it is discarded too.
     """
-    entity_ids = _station_entity_ids(hass, entry)
+    old_precip = str(entry.data.get(CONF_PRECIP_STATION_ABBR) or "")
+    entity_ids = _station_entity_ids(
+        hass,
+        entry,
+        keep_precipitation=bool(old_precip) and old_precip == new_precip_station_abbr,
+    )
     if not entity_ids:
         return
 
@@ -312,6 +342,10 @@ async def async_backfill(
 
     if stat_ids is None:
         stat_ids = _station_stat_ids(hass, entry)
+    if entry.data.get(CONF_PRECIP_STATION_ABBR):
+        # The sensor is fed by another station (ADR-0006): the main station's
+        # history would overwrite its statistics with the wrong station's values.
+        stat_ids = {k: v for k, v in stat_ids.items() if k != _PRECIPITATION_KEY}
     series = 0
     for spec in _STAT_MAPS:
         statistic_id = stat_ids.get(spec.sensor_key)
@@ -471,6 +505,39 @@ async def async_earliest_statistic(
         )
 
     return await get_instance(hass).async_add_executor_job(_query)
+
+
+@callback
+def async_move_entities(
+    hass: HomeAssistant, entry: ConfigEntry, old_id: str, new_id: str
+) -> None:
+    """Re-key this entry's entities and device from ``old_id`` to ``new_id``.
+
+    Unique ids and the device identifier start with the forecast point id; when
+    the point changes they move to the new prefix so the entities keep their
+    entity ids (and history) and no second device appears. Nothing is ever
+    removed: an entity or device whose target id is taken stays as it is.
+    """
+    if old_id == new_id:
+        return
+    registry = er.async_get(hass)
+    for ent in er.async_entries_for_config_entry(registry, entry.entry_id):
+        uid = ent.unique_id
+        if uid != old_id and not uid.startswith(f"{old_id}_"):
+            continue
+        new_uid = new_id + uid[len(old_id):]
+        if registry.async_get_entity_id(ent.domain, ent.platform, new_uid):
+            continue
+        registry.async_update_entity(ent.entity_id, new_unique_id=new_uid)
+
+    dev_reg = dr.async_get(hass)
+    device = dev_reg.async_get_device(identifiers={(DOMAIN, old_id)})
+    if device is None or entry.entry_id not in device.config_entries:
+        return
+    if dev_reg.async_get_device(identifiers={(DOMAIN, new_id)}) is not None:
+        return
+    identifiers = (device.identifiers - {(DOMAIN, old_id)}) | {(DOMAIN, new_id)}
+    dev_reg.async_update_device(device.id, new_identifiers=identifiers)
 
 
 @callback

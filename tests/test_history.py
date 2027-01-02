@@ -13,6 +13,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, Mock, patch
 
+import pytest
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -22,6 +23,7 @@ from custom_components.meteoswiss_weather.const import (
     CONF_POINT_NAME,
     CONF_POINT_TYPE_ID,
     CONF_POSTAL_CODE,
+    CONF_PRECIP_STATION_ABBR,
     CONF_STATION_ABBR,
     CONF_STATION_NAME,
     DOMAIN,
@@ -410,3 +412,63 @@ async def test_backfill_station_change_error_notifies_and_does_not_raise(
     notify.assert_called_once()
     assert "failed" in notify.call_args.args[1]
     assert "some_file.csv" in notify.call_args.args[1]
+
+
+# ---------------------------------------------------------------------------
+# Separate precipitation station (ADR-0006, issue #330)
+# ---------------------------------------------------------------------------
+
+
+async def _discard_with_precip(
+    hass: HomeAssistant, old_precip: str, new_precip: str
+) -> tuple[str, str, list[str]]:
+    """Discard with the given old/new precip station; return entity ids + purged."""
+    entry = _entry()
+    entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, CONF_PRECIP_STATION_ABBR: old_precip}
+    )
+    registry = er.async_get(hass)
+    temperature = registry.async_get_or_create(
+        "sensor", DOMAIN, f"{_DEVICE_UID}_temperature", config_entry=entry
+    )
+    precipitation = registry.async_get_or_create(
+        "sensor", DOMAIN, f"{_DEVICE_UID}_precipitation", config_entry=entry
+    )
+    hass.config.components.add("recorder")
+    calls = _spy_purge_service(hass)
+    instance = Mock()
+    with patch(
+        "homeassistant.components.recorder.get_instance", return_value=instance
+    ):
+        await async_discard_station_history(hass, entry, new_precip)
+    purged = calls[0].data["entity_id"]
+    cleared = instance.async_clear_statistics.call_args.args[0]
+    assert sorted(purged) == sorted(cleared)
+    return temperature.entity_id, precipitation.entity_id, purged
+
+
+async def test_discard_keeps_unchanged_separate_precipitation(
+    hass: HomeAssistant,
+) -> None:
+    temperature, precipitation, purged = await _discard_with_precip(
+        hass, "BEL", "BEL"
+    )
+    assert temperature in purged
+    assert precipitation not in purged
+
+
+@pytest.mark.parametrize(("old", "new"), [("BEL", "LAU"), ("BEL", ""), ("", "BEL")])
+async def test_discard_drops_changed_precipitation_source(
+    hass: HomeAssistant, old: str, new: str
+) -> None:
+    """A new, removed or added precipitation station changes the source: discard."""
+    _, precipitation, purged = await _discard_with_precip(hass, old, new)
+    assert precipitation in purged
+
+
+async def test_discard_without_precipitation_station_includes_it(
+    hass: HomeAssistant,
+) -> None:
+    _, precipitation, purged = await _discard_with_precip(hass, "", "")
+    assert precipitation in purged

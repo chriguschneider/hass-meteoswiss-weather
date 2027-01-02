@@ -204,7 +204,7 @@
   "services": {
     "import_history": {
       "name": "Importer l'historique",
-      "description": "Importe l'historique horaire officiel de la station configurée dans les statistiques à long terme de Home Assistant (température moyenne/min/max, moyenne pour l'humidité, le point de rosée, la pression, le vent et le rayonnement, moyenne horaire de la quantité sur 10 minutes pour les précipitations, comme le capteur en direct). Statistiques à long terme uniquement, pas les états bruts. Les périodes qui se chevauchent sont remplacées, pas dupliquées. Il s'agit d'un téléchargement ponctuel en dehors du budget de trafic récurrent : environ 1 Mo pour l'année en cours, 8-13 Mo par décennie passée, environ 45 Mo pour tout depuis 1980.",
+      "description": "Importe l'historique horaire officiel de la station configurée dans les statistiques à long terme de Home Assistant (température moyenne/min/max, moyenne pour l'humidité, le point de rosée, la pression, le vent et le rayonnement, moyenne horaire de la quantité sur 10 minutes pour les précipitations, comme le capteur en direct). Statistiques à long terme uniquement, pas les états bruts. Les périodes qui se chevauchent sont remplacées, pas dupliquées. Il s'agit d'un téléchargement ponctuel en dehors du budget de trafic récurrent : environ 1 Mo pour l'année en cours, 8-13 Mo par décennie passée, environ 45 Mo pour tout depuis 1980. Une station de précipitations séparée (si configurée) n'est pas couverte : le capteur de précipitations est ignoré, car cet import ne lit que la station principale.",
       "fields": {
         "config_entry_id": {
           "name": "Entrée d'intégration",

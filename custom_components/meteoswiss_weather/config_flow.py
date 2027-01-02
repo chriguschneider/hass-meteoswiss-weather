@@ -65,6 +65,7 @@ from .history import (
     async_backfill_station_change,
     async_discard_station_history,
     async_log_station_switch,
+    async_move_entities,
 )
 from .ogd import (
     POINT_TYPE_MOUNTAIN,
@@ -674,6 +675,12 @@ class MeteoSwissWeatherConfigFlow(ConfigFlow, domain=DOMAIN):
             # Use async_update_entry so the registered update listener reloads
             # the entry — calling async_update_reload_and_abort when a listener
             # exists triggers HA's "update listener" deprecation warning (#210).
+            async_move_entities(
+                self.hass,
+                entry,
+                f"{entry.data[CONF_POINT_TYPE_ID]}-{entry.data[CONF_POINT_ID]}",
+                new_unique_id,
+            )
             self.hass.config_entries.async_update_entry(
                 entry, unique_id=new_unique_id, data=new_data
             )
@@ -710,7 +717,11 @@ class MeteoSwissWeatherConfigFlow(ConfigFlow, domain=DOMAIN):
                 if plan is None:
                     choice = HISTORY_KEEP
             if choice == HISTORY_DISCARD:
-                await async_discard_station_history(self.hass, entry)
+                await async_discard_station_history(
+                    self.hass,
+                    entry,
+                    str(self._pending_data.get(CONF_PRECIP_STATION_ABBR) or ""),
+                )
             elif choice == HISTORY_KEEP:
                 async_log_station_switch(
                     self.hass,
@@ -718,6 +729,13 @@ class MeteoSwissWeatherConfigFlow(ConfigFlow, domain=DOMAIN):
                     self._old_station_name,
                     self._new_station.name,
                 )
+            assert self._pending_unique_id is not None
+            async_move_entities(
+                self.hass,
+                entry,
+                f"{entry.data[CONF_POINT_TYPE_ID]}-{entry.data[CONF_POINT_ID]}",
+                self._pending_unique_id,
+            )
             self.hass.config_entries.async_update_entry(
                 entry,
                 unique_id=self._pending_unique_id,

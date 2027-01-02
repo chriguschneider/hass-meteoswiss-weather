@@ -204,7 +204,7 @@
   "services": {
     "import_history": {
       "name": "Importa cronologia",
-      "description": "Importa la cronologia oraria ufficiale della stazione configurata nelle statistiche a lungo termine di Home Assistant (temperatura media/min/max, media per umidità, punto di rugiada, pressione, vento e radiazione, media oraria della quantità su 10 minuti per le precipitazioni, come il sensore in tempo reale). Solo statistiche a lungo termine, non gli stati grezzi. I periodi sovrapposti vengono sostituiti, non duplicati. Si tratta di un download una tantum al di fuori del budget di traffico ricorrente: circa 1 MB per l'anno corrente, 8-13 MB per ogni decennio passato, circa 45 MB per tutto dal 1980.",
+      "description": "Importa la cronologia oraria ufficiale della stazione configurata nelle statistiche a lungo termine di Home Assistant (temperatura media/min/max, media per umidità, punto di rugiada, pressione, vento e radiazione, media oraria della quantità su 10 minuti per le precipitazioni, come il sensore in tempo reale). Solo statistiche a lungo termine, non gli stati grezzi. I periodi sovrapposti vengono sostituiti, non duplicati. Si tratta di un download una tantum al di fuori del budget di traffico ricorrente: circa 1 MB per l'anno corrente, 8-13 MB per ogni decennio passato, circa 45 MB per tutto dal 1980. Una stazione di precipitazioni separata (se configurata) non è coperta: il sensore delle precipitazioni viene escluso, perché questa importazione legge solo la stazione principale.",
       "fields": {
         "config_entry_id": {
           "name": "Voce di integrazione",
