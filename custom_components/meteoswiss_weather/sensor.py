@@ -966,6 +966,11 @@ class ForecastSensor(MeteoSwissCoordinatorSensor[ForecastCoordinator]):
             )
         )
 
+    @property
+    def available(self) -> bool:
+        """Follow the data, not the last poll (ADR-0008)."""
+        return self.coordinator.data is not None
+
     @callback
     def _handle_day_rollover(self, _now: date) -> None:
         """Re-write state when local midnight flips the calendar date."""
@@ -1048,6 +1053,11 @@ class ZeroDegreeSensor(MeteoSwissCoordinatorSensor[ForecastCoordinator]):
     ) -> None:
         super().__init__(coordinator, description, device_unique_id, device_info)
         self._elevation = elevation
+
+    @property
+    def available(self) -> bool:
+        """Follow the data, not the last poll (ADR-0008)."""
+        return self.coordinator.data is not None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
@@ -1218,6 +1228,12 @@ class TrafficSensor(MeteoSwissCoordinatorSensor[ForecastCoordinator]):
     """
 
     entity_description: TrafficSensorDescription
+
+    @property
+    def available(self) -> bool:
+        """Always available: the counters live in memory, and a failed fetch
+        is exactly when they are interesting."""
+        return True
 
     @property
     def native_value(self) -> float | int:
