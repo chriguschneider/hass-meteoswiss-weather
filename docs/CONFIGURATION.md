@@ -45,7 +45,7 @@ When set:
 - the precipitation sensor's attribution and a `station` attribute name the precipitation station it reads;
 - a second small (~1.2 KB) file is polled every 10 minutes, conditionally, only while the option is set — inside the station traffic budget ([ADR-0002](adr/0002-traffic-budget-bulk-local-forecast.md), [ADR-0006](adr/0006-optional-precipitation-station.md)).
 
-The pick can be changed (or cleared) later with **Reconfigure**.
+The pick can be changed (or cleared) later with **Reconfigure**. Backfill and the `import_history` service read the main station only, so they leave the precipitation sensor out while this option is set.
 
 ### Snow-Station Path
 
@@ -304,7 +304,7 @@ for the full grouped list and the one-step path to enable them.
 
 Imports the configured station's **official hourly history** into Home Assistant's **long-term statistics**, so the statistics graphs and the Energy/Statistics cards show data from before the integration was installed.
 
-**What it writes:** long-term statistics only — **not** the raw short-term states. Under the integration's own sensor statistic ids it writes hourly mean/min/max for temperature, hourly mean for humidity, dew point, pressure, wind speed, gust and global radiation, and for precipitation the hourly mean of the 10-minute amount, like the live sensor. Only enabled station sensors of the entry are written.
+**What it writes:** long-term statistics only — **not** the raw short-term states. Under the integration's own sensor statistic ids it writes hourly mean/min/max for temperature, hourly mean for humidity, dew point, pressure, wind speed, gust and global radiation, and for precipitation the hourly mean of the 10-minute amount, like the live sensor. Only enabled station sensors of the entry are written. With a separate precipitation station the precipitation sensor is left out, because its values come from that other station.
 
 **Overlaps:** re-running over a period you already imported **replaces** those hours rather than duplicating them, so the service is safe to run again.
 
@@ -470,13 +470,15 @@ The daily forecast uses the daytime symbol variant for consistency. The hourly c
 
 ### Can I change the station after setup?
 
-Yes. Open **Settings → Devices & Services → MeteoSwiss Weather**, then the entry's three-dot menu → **Reconfigure**. The flow re-offers the postal code, forecast point and weather station with your current choices pre-selected, and updates the entry in place — the same entities and their history are kept, and no automations break.
+Yes. Open **Settings → Devices & Services → MeteoSwiss Weather**, then the entry's three-dot menu → **Reconfigure**. The flow re-offers the postal code, forecast point and weather station with your current choices pre-selected, and updates the entry in place — the same entities and their history are kept, and no automations break. Two exceptions: sensors that a newly chosen station does not measure are removed, and a snow-station entry gets new entities when you pick another snow station, because that is another place.
+
+If you changed the forecast point with v1.2.0 or older, the unavailable entities from back then are still there. Delete them before you move back to that earlier point: otherwise they become active again and the ones you use now become unavailable.
 
 When you change the **weather station** (but not when you only change the forecast point), the flow asks what to do with the history recorded so far, because those values came from the previous station:
 
 - **Keep** (default): the entities and their history stay as they are. The values recorded before the switch came from the old station; a logbook entry records the moment of the switch so the seam is findable later.
-- **Discard**: the station sensors' recorded states are purged and their long-term statistics are cleared — a clean start at the new station.
-- **Backfill**: the long-term statistics are rewritten from the new station's official historical files ([ADR-0007](adr/0007-station-history-backfill.md)), from the earliest statistic recorded so far until now. Each hour the new station has data for replaces the old value. Backfill affects **long-term statistics only**, not the raw short-term states. The import runs in the background after the dialog closes; a notification reports the rows imported or the error. A failed import leaves the new station configured. If no statistics have been recorded yet there is nothing to rewrite, and backfill behaves like keep.
+- **Discard**: the station sensors' recorded states are purged and their long-term statistics are cleared — a clean start at the new station. A separate precipitation station that stays the same keeps its history.
+- **Backfill**: the long-term statistics are rewritten from the new station's official historical files ([ADR-0007](adr/0007-station-history-backfill.md)), from the earliest statistic recorded so far until now. Each hour the new station has data for replaces the old value. Backfill affects **long-term statistics only**, not the raw short-term states. The import runs in the background after the dialog closes; a notification reports the rows imported or the error. A failed import leaves the new station configured. If no statistics have been recorded yet there is nothing to rewrite, and backfill behaves like keep. With a separate precipitation station the precipitation sensor is left out.
 
 Changing only the **forecast point** never touches history — forecast entities carry no meaningful measurement history.
 
