@@ -35,6 +35,7 @@ from custom_components.meteoswiss_weather.const import (
     CONF_POINT_NAME,
     CONF_POINT_TYPE_ID,
     CONF_POSTAL_CODE,
+    CONF_PRECIP_STATION_ABBR,
     CONF_STATION_ABBR,
     CONF_STATION_NAME,
     DOMAIN,
@@ -499,3 +500,76 @@ async def test_service_survives_last_entry_unload(hass: HomeAssistant) -> None:
     ):
         assert await async_unload_entry(hass, entry)
     assert hass.services.has_service(DOMAIN, SERVICE_IMPORT_HISTORY)
+
+
+# ---------------------------------------------------------------------------
+# Separate precipitation station (ADR-0006, issue #330)
+# ---------------------------------------------------------------------------
+
+
+async def _run_backfill(
+    hass: HomeAssistant, entry: MockConfigEntry, **kwargs
+) -> tuple[object, list[str]]:
+    hass.config.components.add("recorder")
+    with (
+        patch(
+            "custom_components.meteoswiss_weather.history.fetch_station_history",
+            AsyncMock(return_value=list(_ROWS)),
+        ),
+        patch(
+            "homeassistant.components.recorder.statistics.async_import_statistics"
+        ) as import_stats,
+    ):
+        result = await async_backfill(
+            hass, entry, "BER",
+            datetime(2026, 1, 1, tzinfo=UTC), datetime(2026, 12, 31, tzinfo=UTC),
+            **kwargs,
+        )
+    return result, [c.args[1]["statistic_id"] for c in import_stats.call_args_list]
+
+
+async def test_backfill_leaves_separate_precipitation_station_alone(
+    hass: HomeAssistant,
+) -> None:
+    """With a precipitation station, ``precipitation`` is never imported."""
+    entry = _entry()
+    entry.add_to_hass(hass)
+    ids = _register_station_sensors(hass, entry, "temperature", "precipitation")
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, CONF_PRECIP_STATION_ABBR: "BEL"}
+    )
+
+    result, imported = await _run_backfill(hass, entry)
+
+    assert imported == [ids["temperature"]]
+    assert result.series == 1
+
+
+async def test_backfill_explicit_stat_ids_drop_precipitation_without_mutation(
+    hass: HomeAssistant,
+) -> None:
+    """Explicit ids (reconfigure path) are filtered on a copy, not mutated."""
+    entry = _entry()
+    entry.add_to_hass(hass)
+    ids = _register_station_sensors(hass, entry, "temperature", "precipitation")
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, CONF_PRECIP_STATION_ABBR: "BEL"}
+    )
+    passed = dict(ids)
+
+    _, imported = await _run_backfill(hass, entry, stat_ids=passed)
+
+    assert imported == [ids["temperature"]]
+    assert passed == ids
+
+
+async def test_backfill_without_precipitation_station_still_imports_it(
+    hass: HomeAssistant,
+) -> None:
+    entry = _entry()
+    entry.add_to_hass(hass)
+    ids = _register_station_sensors(hass, entry, "temperature", "precipitation")
+
+    _, imported = await _run_backfill(hass, entry)
+
+    assert set(imported) == {ids["temperature"], ids["precipitation"]}
