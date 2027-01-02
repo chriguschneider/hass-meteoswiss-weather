@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from freezegun import freeze_time
-from homeassistant.const import STATE_UNKNOWN, EntityCategory
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import (
@@ -1108,3 +1108,71 @@ async def test_zero_degree_elevation_absent_when_unknown(
     ):
         await _setup_with_zero_degree(hass, config_entry)
         assert "elevation" not in hass.states.get(_ZERO_DEGREE_ID).attributes
+
+
+_AVAILABILITY_IDS = (
+    "sensor.koniz_high_temperature_today",
+    _ZERO_DEGREE_ID,
+    _ZERO_DEGREE_48H_ID,
+    "sensor.koniz_data_fetched_today",
+)
+
+
+async def _setup_all_forecast_sensors(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    entry.add_to_hass(hass)
+    for uid, oid in (
+        ("2-309800_zero_degree_level", "koniz_zero_degree_level"),
+        ("2-309800_zero_degree_level_48h", "koniz_zero_degree_level_in_48_h"),
+    ):
+        er.async_get(hass).async_get_or_create(
+            "sensor",
+            DOMAIN,
+            uid,
+            config_entry=entry,
+            suggested_object_id=oid,
+            disabled_by=None,
+        )
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_forecast_sensors_stay_available_after_a_failed_refresh(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    mock_ogd: AiohttpClientMocker,
+) -> None:
+    """With data held, a failed poll neither blanks nor changes the sensors."""
+    with freeze_time(datetime(2026, 8, 27, 1, 30, tzinfo=UTC)):
+        await _setup_all_forecast_sensors(hass, config_entry)
+        before = {i: hass.states.get(i).state for i in _AVAILABILITY_IDS}
+        assert STATE_UNAVAILABLE not in before.values()
+
+        coordinator = config_entry.runtime_data.forecast_coordinator
+        coordinator.last_update_success = False
+        coordinator.async_update_listeners()
+        await hass.async_block_till_done()
+
+        after = {i: hass.states.get(i).state for i in _AVAILABILITY_IDS}
+        assert after == before
+
+
+async def test_forecast_sensors_unavailable_without_data(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    mock_ogd: AiohttpClientMocker,
+) -> None:
+    """No data at all: forecast and zero-degree sensors are unavailable."""
+    with freeze_time(datetime(2026, 8, 27, 1, 30, tzinfo=UTC)):
+        await _setup_all_forecast_sensors(hass, config_entry)
+        coordinator = config_entry.runtime_data.forecast_coordinator
+        coordinator.data = None
+        coordinator.last_update_success = False
+        coordinator.async_update_listeners()
+        await hass.async_block_till_done()
+
+        for entity_id in _AVAILABILITY_IDS[:3]:
+            assert hass.states.get(entity_id).state == STATE_UNAVAILABLE
+        # Traffic counters live in memory and stay readable.
+        assert hass.states.get(_AVAILABILITY_IDS[3]).state != STATE_UNAVAILABLE

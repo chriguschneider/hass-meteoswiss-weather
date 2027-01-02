@@ -326,6 +326,11 @@ async def test_background_refresh_failure_keeps_the_restored_forecast(
         assert fc.last_update_success is False
         assert hass.states.get(_ENTITY_ID).state != STATE_UNAVAILABLE
         assert len(await _forecasts(hass, "daily")) == 9
+        for entity_id in (
+            "sensor.koniz_high_temperature_today",
+            "sensor.koniz_data_fetched_today",
+        ):
+            assert hass.states.get(entity_id).state != STATE_UNAVAILABLE
 
 
 async def test_no_snapshot_still_blocks_and_retries(
