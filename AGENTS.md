@@ -210,7 +210,9 @@ ADR-0004):
    `custom_components/meteoswiss_weather/manifest.json` and `VERSION` in
    `const.py`. Rename `## [Unreleased]` to `## [vX.Y.Z] — YYYY-MM-DD`,
    add a fresh empty `## [Unreleased]` and the link definition. Commit as
-   `chore(release): vX.Y.Z`.
+   `chore(release): vX.Y.Z`. A beta uses `X.Y.Z-beta.N` everywhere (tag
+   `vX.Y.Z-beta.N`); `release.yml` publishes it as a GitHub pre-release, so
+   HACS offers it only to beta users (ADR-0004, amendment 2027-01-02).
 2. **Verify**: `pytest -q tests/test_metadata.py tests/test_changelog.py`.
 3. **Wait for CI**: merge the release commit and wait until CI on
    `master` is green for it. `release.yml` refuses a tag whose commit has

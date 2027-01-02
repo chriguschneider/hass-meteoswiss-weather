@@ -45,7 +45,9 @@ def test_changelog_has_unreleased_section() -> None:
 def test_changelog_link_definitions_present() -> None:
     """Every version header should have a corresponding link definition."""
     text = CHANGELOG.read_text(encoding="utf-8")
-    headers = re.findall(r"^## \[(v\d+\.\d+\.\d+)\]", text, re.MULTILINE)
+    headers = re.findall(
+        r"^## \[(v\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)\]", text, re.MULTILINE
+    )
     assert headers, "CHANGELOG.md has no version sections"
     for version in headers:
         assert f"[{version}]:" in text, (
