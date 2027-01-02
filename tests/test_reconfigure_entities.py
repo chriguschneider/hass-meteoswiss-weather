@@ -265,3 +265,23 @@ async def test_move_ignores_foreign_entries_and_prefix_lookalikes(
 
     assert registry.async_get(lookalike.entity_id).unique_id == f"{_OLD}0_temperature"
     assert registry.async_get(foreign.entity_id).unique_id == f"{_OLD}_temperature"
+
+
+async def test_device_target_held_by_another_entry(hass: HomeAssistant) -> None:
+    """A leftover device of another entry on the target id: no exception, kept."""
+    entry = _entry()
+    entry.add_to_hass(hass)
+    other = MockConfigEntry(domain=DOMAIN, unique_id="2-1", data={}, title="x")
+    other.add_to_hass(hass)
+    dev_reg = dr.async_get(hass)
+    own = dev_reg.async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={(DOMAIN, _OLD)}
+    )
+    foreign = dev_reg.async_get_or_create(
+        config_entry_id=other.entry_id, identifiers={(DOMAIN, _NEW)}
+    )
+
+    async_move_entities(hass, entry, _OLD, _NEW)
+
+    assert dev_reg.async_get(own.id) is not None
+    assert dev_reg.async_get(foreign.id).identifiers == {(DOMAIN, _NEW)}
